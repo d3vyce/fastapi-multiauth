@@ -10,6 +10,7 @@ from fastapi_multiauth import (
     checksum_token_generator,
     hash_token,
     verify_token_checksum,
+    verify_token_hash,
 )
 
 SECRET_KEY = os.environ["SECRET_KEY"]
@@ -24,7 +25,7 @@ async def validate_api_token(token: str) -> str:
     if not verify_token_checksum(token, prefix="user_"):
         raise UnauthorizedError()  # a typo: no lookup needed
     for row in TOKENS.values():
-        if row["hash"] == hash_token(token):
+        if verify_token_hash(token, row["hash"]):
             return row["owner"]
     raise UnauthorizedError()
 
