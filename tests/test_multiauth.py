@@ -105,11 +105,12 @@ from fastapi_multiauth.oauth import (
 )
 from fastapi_multiauth.oauth.client import _clear_discovery_cache
 from fastapi_multiauth.oauth.id_token import _key_set as _id_key_set
-from fastapi_multiauth.sources.dpop import _jwk_thumbprint
+from fastapi_multiauth.sources.dpop import _jwk_thumbprint, _rsa_key_too_costly
 from fastapi_multiauth.utils import (
     TTLCache,
     VerifiedBinding,
     authorization_credential,
+    b64url_encode,
     ensure_async,
     first_use,
     record_verified_jkt,
@@ -7259,6 +7260,50 @@ class TestDPoP:
             ],
         )
         assert response.status_code == 401
+
+    def test_a_costly_rsa_proof_key_is_refused_unverified(self, caplog):
+        """The caller picks the key: an oversized one must not reach the verifier."""
+        caplog.set_level(logging.WARNING, logger="fastapi_multiauth")
+        client = _client(self._source())
+        jwk = _public_jwk(_RSA_KEY_1)
+
+        def member(size: int) -> str:
+            return b64url_encode(b"\xff" * size)
+
+        token = self._token(_RSA_KEY_1)
+        proofs = {
+            "exponent": self._proof(
+                token, _RSA_KEY_1, alg="RS256", jwk={**jwk, "e": member(5)}
+            ),
+            "full-size exponent": self._proof(
+                token, _RSA_KEY_1, alg="RS256", jwk={**jwk, "e": jwk["n"]}
+            ),
+            "modulus": self._proof(
+                token, _RSA_KEY_1, alg="RS256", jwk={**jwk, "n": member(1027)}
+            ),
+        }
+        unverified = AssertionError("the proof must not be verified")
+        with patch.object(pyjwt, "decode", side_effect=unverified):
+            for case, proof in proofs.items():
+                caplog.clear()
+                response = self._get(client, token, proof)
+                assert response.status_code == 401, case
+                assert [r.auth_reason for r in caplog.records] == [
+                    "invalid_dpop_proof"
+                ], case
+
+    def test_rsa_proof_keys_up_to_8192_bits_pass(self):
+        """Up to 1025 bytes of modulus: some encoders add a leading zero byte."""
+        for n, e, costly in [
+            ("A" * 1368, "AQAB", False),
+            ("A" * 1369, "AQAB", True),
+            ("AA", "A" * 6, False),
+            ("AA", "A" * 7, True),
+        ]:
+            jwk = {"kty": "RSA", "n": n, "e": e}
+            assert _rsa_key_too_costly(jwk) is costly, (len(n), len(e))
+            assert _jwk_thumbprint(jwk)
+        assert not _rsa_key_too_costly(_public_jwk(_EC_KEY))
 
     def test_the_token_must_be_bound_to_the_proof_key(self, caplog):
         caplog.set_level(logging.WARNING, logger="fastapi_multiauth")
