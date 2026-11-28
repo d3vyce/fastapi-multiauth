@@ -106,11 +106,12 @@ from fastapi_multiauth.oauth import (
 from fastapi_multiauth.oauth.client import _clear_discovery_cache
 from fastapi_multiauth.oauth.id_token import _key_set as _id_key_set
 from fastapi_multiauth.sources.cookie import _salt
-from fastapi_multiauth.sources.dpop import _jwk_thumbprint
+from fastapi_multiauth.sources.dpop import _jwk_thumbprint, _rsa_key_too_costly
 from fastapi_multiauth.utils import (
     TTLCache,
     VerifiedBinding,
     authorization_credential,
+    b64url_encode,
     ensure_async,
     first_use,
     record_verified_jkt,
@@ -6679,6 +6680,164 @@ class TestHMACSignatureAuth:
                 assert response.status_code == 401, signature
         assert {r.auth_reason for r in caplog.records} == {"invalid_signature"}
 
+    @staticmethod
+    def _post(client: TestClient, path: str, body: bytes):
+        headers = {
+            "X-Hub-Signature-256": f"sha256={_hmac_hex(WEBHOOK_SECRET, body)}",
+            "Content-Type": "application/json",
+        }
+        return client.post(path, content=body, headers=headers)
+
+    @staticmethod
+    def _body_request(
+        body: bytes, *headers: tuple[bytes, bytes], cls: type[Request] = Request
+    ) -> Request:
+        """A bare POST whose body arrives as one message."""
+
+        async def receive() -> dict[str, Any]:
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        return cls({"type": "http", "method": "POST", "headers": headers}, receive)
+
+    def test_a_body_within_max_body_size_passes(self):
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+        client = self._client(source)
+        assert self._post(client, "/hook", b"x" * 16).json() == {"body": "x" * 16}
+        typed = b'{"action":"go"}'
+        assert self._post(client, "/typed", typed).json() == {"action": "go"}
+
+    def test_a_body_over_max_body_size_is_refused(self, caplog):
+        caplog.set_level(logging.WARNING, logger="fastapi_multiauth")
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+        client = self._client(source)
+        typed = b'{"action": "deploy"}'
+        for path, body in [("/hook", b"x" * 17), ("/typed", typed)]:
+            caplog.clear()
+            response = self._post(client, path, body)
+            assert response.status_code == 413, path
+            assert response.json() == {"detail": "Request body too large"}
+            assert [(r.auth_reason, r.auth_status) for r in caplog.records] == [
+                ("body_too_large", 413)
+            ], path
+
+    def test_a_declared_length_over_max_body_size_is_refused_unread(self):
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+        client = self._client(source)
+        unread = AssertionError("the body must not be read")
+        with (
+            patch.object(Request, "stream", side_effect=unread),
+            patch.object(Request, "body", side_effect=unread),
+        ):
+            assert self._post(client, "/hook", b"x" * 17).status_code == 413
+
+    def test_a_body_without_a_length_stops_being_read_at_max_body_size(self):
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+        app = FastAPI()
+
+        @app.post("/hook")
+        async def hook(request: Request, body: bytes = Security(source)):
+            return {"size": len(body), "again": len(await request.body())}
+
+        @app.post("/typed", dependencies=[Security(source)])
+        async def typed(event: dict[str, str]):
+            return event
+
+        reread: list[str] = []
+
+        async def log_body(request: Request):
+            """Read the body after the route's guard refused it, as a logger would."""
+            try:
+                yield
+            except HTTPException:
+                with pytest.raises(RuntimeError) as caught:
+                    await request.body()
+                reread.append(str(caught.value))
+                raise
+
+        @app.post("/logged", dependencies=[Depends(log_body), Security(source)])
+        async def logged():
+            return {}
+
+        async def post(chunks: list[bytes], path: str = "/hook") -> tuple[int, int]:
+            """Send `chunks` without a Content-Length: the status, and chunks read."""
+            pending = iter(chunks)
+            read = 0
+            sent: list[Any] = []
+
+            async def receive() -> dict[str, Any]:
+                nonlocal read
+                chunk = next(pending, None)
+                if chunk is None:
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                read += 1
+                return {"type": "http.request", "body": chunk, "more_body": True}
+
+            async def send(message: Any) -> None:
+                sent.append(message)
+
+            signature = _hmac_hex(WEBHOOK_SECRET, b"".join(chunks))
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": path,
+                "raw_path": path.encode(),
+                "root_path": "",
+                "query_string": b"",
+                "server": ("testserver", 80),
+                "client": ("testclient", 1),
+                "headers": [
+                    (b"host", b"testserver"),
+                    (b"content-type", b"application/json"),
+                    (b"x-hub-signature-256", f"sha256={signature}".encode()),
+                ],
+            }
+            await app(scope, receive, send)
+            return sent[0]["status"], read
+
+        assert anyio.run(post, [b"x" * 8, b"x" * 8]) == (200, 2)
+        assert anyio.run(post, [b"x" * 8] * 100) == (413, 3)
+        assert anyio.run(post, [b"x" * 8] * 100, "/logged") == (413, 3)
+        assert reread == ["Stream consumed"]
+        assert anyio.run(post, [b'{"a":"b"}'], "/typed") == (200, 1)
+        assert anyio.run(post, [b'{"a":', b'"bbbbbbbbbbbb"}'], "/typed") == (413, 2)
+
+    def test_an_absurd_declared_length_is_refused_not_an_error(self):
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+        request = _request(content_length="9" * 5000)
+        with pytest.raises(HTTPException) as refused:
+            anyio.run(source._read_body, request)
+        assert refused.value.status_code == 413
+
+    def test_a_declared_length_with_leading_zeros_is_read_as_a_number(self):
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+        for declared in [b"0016", b"000"]:
+            request = self._body_request(b"x" * 16, (b"content-length", declared))
+            assert anyio.run(source._read_body, request) == b"x" * 16
+
+    def test_a_request_class_reading_its_own_body_is_left_to_it(self):
+        """As FastAPI's GzipRequest recipe: the signature covers what body() returns."""
+        source = HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=16, **self.GITHUB)
+
+        class Unwrapping(Request):
+            async def body(self) -> bytes:
+                return (await super().body()).removeprefix(b"wrapped:")
+
+        request = self._body_request(b"wrapped:" + b"x" * 16, cls=Unwrapping)
+        assert anyio.run(source._read_body, request) == b"x" * 16
+        request = self._body_request(b"wrapped:" + b"x" * 17, cls=Unwrapping)
+        with pytest.raises(HTTPException) as refused:
+            anyio.run(source._read_body, request)
+        assert refused.value.status_code == 413
+
+    def test_max_body_size_must_be_a_positive_integer(self):
+        sizes: list[Any] = [0, -1, 1.5, True, "16"]
+        for size in sizes:
+            with pytest.raises(ValueError, match="max_body_size"):
+                HMACSignatureAuth(WEBHOOK_SECRET, max_body_size=size, **self.GITHUB)
+
     def test_a_request_checked_twice_is_not_a_replay(self):
         seen, remember = _replay_store()
         source = HMACSignatureAuth(
@@ -7301,6 +7460,50 @@ class TestDPoP:
             ],
         )
         assert response.status_code == 401
+
+    def test_a_costly_rsa_proof_key_is_refused_unverified(self, caplog):
+        """The caller picks the key: an oversized one must not reach the verifier."""
+        caplog.set_level(logging.WARNING, logger="fastapi_multiauth")
+        client = _client(self._source())
+        jwk = _public_jwk(_RSA_KEY_1)
+
+        def member(size: int) -> str:
+            return b64url_encode(b"\xff" * size)
+
+        token = self._token(_RSA_KEY_1)
+        proofs = {
+            "exponent": self._proof(
+                token, _RSA_KEY_1, alg="RS256", jwk={**jwk, "e": member(5)}
+            ),
+            "full-size exponent": self._proof(
+                token, _RSA_KEY_1, alg="RS256", jwk={**jwk, "e": jwk["n"]}
+            ),
+            "modulus": self._proof(
+                token, _RSA_KEY_1, alg="RS256", jwk={**jwk, "n": member(1027)}
+            ),
+        }
+        unverified = AssertionError("the proof must not be verified")
+        with patch.object(pyjwt, "decode", side_effect=unverified):
+            for case, proof in proofs.items():
+                caplog.clear()
+                response = self._get(client, token, proof)
+                assert response.status_code == 401, case
+                assert [r.auth_reason for r in caplog.records] == [
+                    "invalid_dpop_proof"
+                ], case
+
+    def test_rsa_proof_keys_up_to_8192_bits_pass(self):
+        """Up to 1025 bytes of modulus: some encoders add a leading zero byte."""
+        for n, e, costly in [
+            ("A" * 1368, "AQAB", False),
+            ("A" * 1369, "AQAB", True),
+            ("AA", "A" * 6, False),
+            ("AA", "A" * 7, True),
+        ]:
+            jwk = {"kty": "RSA", "n": n, "e": e}
+            assert _rsa_key_too_costly(jwk) is costly, (len(n), len(e))
+            assert _jwk_thumbprint(jwk)
+        assert not _rsa_key_too_costly(_public_jwk(_EC_KEY))
 
     def test_the_token_must_be_bound_to_the_proof_key(self, caplog):
         caplog.set_level(logging.WARNING, logger="fastapi_multiauth")

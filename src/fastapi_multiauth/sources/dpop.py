@@ -45,6 +45,9 @@ _PATH_SAFE = "/%:@!$&'()*+,;=-._~"
 _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 _PERCENT_ESCAPE = re.compile(r"%[0-9A-Fa-f]{2}")
 _KEY_CACHE_SIZE = 1024
+# The caller picks the proof key: cap what verifying with an RSA one can cost.
+_MAX_RSA_MODULUS_CHARS = 1368  # 8192 bits, with the leading zero byte some encoders add
+_MAX_RSA_EXPONENT_CHARS = 6  # 4 bytes
 
 
 class NoReplayCheck(enum.Enum):
@@ -68,6 +71,14 @@ def _jwk_thumbprint(jwk: Mapping[str, Any]) -> str | None:
         sort_keys=True,
     )
     return b64url_encode(hashlib.sha256(canonical.encode()).digest())
+
+
+def _rsa_key_too_costly(jwk: Mapping[str, Any]) -> bool:
+    """Whether `jwk`, whose thumbprint members are strings, is an oversized RSA key."""
+    return jwk["kty"] == "RSA" and (
+        len(jwk["n"]) > _MAX_RSA_MODULUS_CHARS
+        or len(jwk["e"]) > _MAX_RSA_EXPONENT_CHARS
+    )
 
 
 def _normalize_escape(match: re.Match[str]) -> str:
@@ -279,7 +290,7 @@ class HTTPDPoPAuth(ValidatedAuthSource):
         ):
             raise self._proof_error("invalid_dpop_proof")
         thumbprint = _jwk_thumbprint(jwk)
-        if thumbprint is None:
+        if thumbprint is None or _rsa_key_too_costly(jwk):
             raise self._proof_error("invalid_dpop_proof")
         cache_key = (thumbprint, alg)
         try:
