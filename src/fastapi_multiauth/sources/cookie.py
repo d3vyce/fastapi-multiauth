@@ -24,7 +24,7 @@ from ..utils import (
 )
 
 _MIN_SECRET_KEY_BYTES = 32
-_SALT_PREFIX = "fastapi-multiauth.cookie."
+_SALT_PREFIX = "fastapi-multiauth.cookie-v3."
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _OPENED = "fastapi_multiauth.cookie"
 
@@ -101,6 +101,15 @@ class _Opened(NamedTuple):
     assurance: str
     value: str
     signed_at: float | None
+
+
+def _salt(name: str, *, session_id: bool) -> str:
+    """The signing salt binding a cookie to its name and payload layout.
+
+    The layout comes before the name, which ends the salt: no name can
+    imitate a layout, so two sources only share a salt when they share both.
+    """
+    return f"{_SALT_PREFIX}{'sid' if session_id else 'plain'}.{name}"
 
 
 def _precomputed_signer(keys: list[str], salt: str) -> TimestampSigner:
@@ -204,7 +213,7 @@ class APIKeyCookieAuth(ValidatedAuthSource):
         # the last one, so reverse them to make the first configured key the signer.
         # The salt also separates the payload layouts.
         keys = list(reversed(self._secret_keys))
-        salt = f"{_SALT_PREFIX}{name}{'.sid' if session_id else ''}.v2"
+        salt = _salt(name, session_id=session_id)
         self._signer = _precomputed_signer(keys, salt) if keys else None
         self._ttl = ttl
         self._secure = secure

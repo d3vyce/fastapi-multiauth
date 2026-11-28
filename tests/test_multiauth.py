@@ -105,6 +105,7 @@ from fastapi_multiauth.oauth import (
 )
 from fastapi_multiauth.oauth.client import _clear_discovery_cache
 from fastapi_multiauth.oauth.id_token import _key_set as _id_key_set
+from fastapi_multiauth.sources.cookie import _salt
 from fastapi_multiauth.sources.dpop import _jwk_thumbprint, _rsa_key_too_costly
 from fastapi_multiauth.utils import (
     TTLCache,
@@ -154,11 +155,13 @@ def _cookie_value(response: Response) -> str:
     return response.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
 
 
-def _stock_signer(*keys: str, salt: str = "session") -> TimestampSigner:
-    """A stock itsdangerous signer, salted like the cookie named *salt*."""
+def _stock_signer(
+    *keys: str, salt: str = "session", prefix: str = "fastapi-multiauth.cookie."
+) -> TimestampSigner:
+    """A stock itsdangerous signer salted *prefix* + *salt*: the pre-v3 prefix by default."""
     return TimestampSigner(
         list(keys),
-        salt=f"fastapi-multiauth.cookie.{salt}",
+        salt=f"{prefix}{salt}",
         digest_method=hashlib.sha256,
     )
 
@@ -1109,6 +1112,7 @@ class TestCookieKeyRotation:
 
     OLD = "old-rotation-secret-key-32-bytes-min!"
     NEW = "new-rotation-secret-key-32-bytes-min!"
+    V3 = "fastapi-multiauth.cookie-v3."
 
     def test_rotation(self):
         old_auth = APIKeyCookieAuth("session", cookie_validator, secret_key=self.OLD)
@@ -1136,13 +1140,13 @@ class TestCookieKeyRotation:
         """Cookies stay byte-compatible with a stock signer despite precomputed keys."""
         auth = APIKeyCookieAuth("session", cookie_validator, secret_key=self.NEW)
         signed = auth._sign(VALID_COOKIE).encode()
-        stock = _stock_signer(self.NEW, salt="session.v2")
+        stock = _stock_signer(self.NEW, salt="plain.session", prefix=self.V3)
         assert stock.unsign(signed, max_age=86400) == f".{VALID_COOKIE}".encode()
 
         auth = APIKeyCookieAuth(
             "session", cookie_validator, secret_key=[self.NEW, self.OLD]
         )
-        stock = _stock_signer(self.OLD, salt="session.v2")
+        stock = _stock_signer(self.OLD, salt="plain.session", prefix=self.V3)
         signed = stock.sign(f".{VALID_COOKIE}".encode()).decode()
         assert auth._verify(signed) == VALID_COOKIE
 
@@ -1153,10 +1157,48 @@ class TestCookieKeyRotation:
             secret_key=self.NEW,
             session_id=True,
         )
-        stock = _stock_signer(self.NEW, salt="session.v2")
+        stock = _stock_signer(self.NEW, salt="plain.session", prefix=self.V3)
         signed = stock.sign(f".{VALID_COOKIE}".encode()).decode()
         with pytest.raises(UnauthorizedError):
             auth._verify(signed)
+
+    def test_a_name_ending_in_sid_is_not_the_session_id_layout_of_another(self):
+        """`auth` with session ids and a plain `auth.sid` never share a salt."""
+        plain = APIKeyCookieAuth("auth.sid", cookie_validator, secret_key=self.NEW)
+        with_sid = APIKeyCookieAuth(
+            "auth", sid_validator, secret_key=self.NEW, session_id=True
+        )
+        response = Response()
+        plain.set_cookie(response, "forged-sid.admin")
+        minted = _cookie_value(response)
+        assert plain._verify(minted) == "forged-sid.admin"
+        with pytest.raises(UnauthorizedError):
+            with_sid._verify(minted)
+
+        response = Response()
+        with_sid.set_cookie(response, VALID_COOKIE)
+        with pytest.raises(UnauthorizedError):
+            plain._verify(_cookie_value(response))
+
+    def test_a_cookie_signed_under_the_v2_salt_is_refused(self):
+        """The name-first salts of earlier releases fail closed."""
+        plain = APIKeyCookieAuth("session", cookie_validator, secret_key=self.NEW)
+        stock = _stock_signer(self.NEW, salt="session.v2")
+        with pytest.raises(UnauthorizedError):
+            plain._verify(stock.sign(f".{VALID_COOKIE}".encode()).decode())
+        with_sid = APIKeyCookieAuth(
+            "session", sid_validator, secret_key=self.NEW, session_id=True
+        )
+        stock = _stock_signer(self.NEW, salt="session.sid.v2")
+        with pytest.raises(UnauthorizedError):
+            with_sid._verify(stock.sign(f".abc.{VALID_COOKIE}".encode()).decode())
+
+    def test_no_two_names_and_layouts_share_a_salt(self):
+        names = ["a", "a.sid", "sid.a", "plain.a", "a.plain", "a.v2", "v3.plain.a"]
+        salts = [_salt(name, session_id=sid) for name in names for sid in (False, True)]
+        assert len(set(salts)) == len(salts)
+        assert all(salt.startswith(self.V3) for salt in salts)
+        assert not any(salt.startswith("fastapi-multiauth.cookie.") for salt in salts)
 
 
 class TestSecurityScopes:
