@@ -67,7 +67,7 @@ With `HTTPBearerAuth`, `/docs` only shows a token box. The OAuth 2.0 sources als
 
 Route scopes are checked against the token's `scope` claim; a missing scope gets a 403. Also available: [`OAuth2PasswordBearerAuth`][fastapi_multiauth.OAuth2PasswordBearerAuth] and [`OpenIdConnectAuth`][fastapi_multiauth.OpenIdConnectAuth].
 
-`client_id` is the client `/docs` logs in as, so nobody has to type it in the Authorize dialog. Swagger UI, FastAPI's `/docs`, only reads it from the app's settings: [`swagger_ui_init_oauth()`][fastapi_multiauth.OAuth2AuthorizationCodeBearerAuth.swagger_ui_init_oauth] returns them, with PKCE turned on. The source also publishes it on each OpenAPI flow as `x-scalar-client-id`, the extension [Scalar](https://scalar.com) reads, with `x-usePkce` on the authorization-code flow.
+`client_id` is the client `/docs` logs in as, so nobody has to type it in the Authorize dialog. Swagger UI, FastAPI's `/docs`, only reads it from the app's settings: [`swagger_ui_init_oauth()`][fastapi_multiauth.OAuth2AuthorizationCodeBearerAuth.swagger_ui_init_oauth] returns them, with PKCE turned on. The source also publishes it on each OpenAPI flow for the other docs UIs: `x-client-id` for [RapiDoc](https://rapidocweb.com) and `x-scalar-client-id` for [Scalar](https://scalar.com), with `x-pkce-only` and `x-usePkce` turning PKCE on for the authorization-code flow.
 
 !!! warning "Register a public client"
     Everyone who opens `/docs` sees this client id, and the page runs in their browser: register it at the provider as a public client with PKCE, without a secret, and with `https://<your-api>/docs/oauth2-redirect` as its only redirect URI. Swagger UI takes a single client per app.

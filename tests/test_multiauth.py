@@ -4645,7 +4645,7 @@ class TestOAuth2Sources:
             assert client.get("/plain", headers=header).json() == {"scopes": []}
 
     def test_client_id_is_published_for_the_docs_ui(self):
-        """Scalar reads the client from the flow, Swagger UI from initOAuth."""
+        """RapiDoc and Scalar read the client from the flow, Swagger UI from initOAuth."""
         code = OAuth2AuthorizationCodeBearerAuth(
             simple_validator,
             authorization_url="https://idp.example/authorize",
@@ -4678,12 +4678,15 @@ class TestOAuth2Sources:
             "authorizationUrl": "https://idp.example/authorize",
             "tokenUrl": "https://idp.example/token",
             "scopes": self.SCOPES,
+            "x-client-id": "api-docs",
             "x-scalar-client-id": "api-docs",
+            "x-pkce-only": True,
             "x-usePkce": "SHA-256",
         }
         assert schemes["Password"]["flows"]["password"] == {
             "tokenUrl": "/token",
             "scopes": {},
+            "x-client-id": "api-docs",
             "x-scalar-client-id": "api-docs",
         }
         assert code.swagger_ui_init_oauth() == {
@@ -4713,7 +4716,7 @@ class TestOAuth2Sources:
         flow = _openapi(_client(auth))["components"]["securitySchemes"][
             "OAuth2PasswordBearer"
         ]["flows"]["password"]
-        assert "x-scalar-client-id" not in flow
+        assert not [key for key in flow if key.startswith("x-")]
         with pytest.raises(ValueError, match="has no client_id"):
             auth.swagger_ui_init_oauth()
 

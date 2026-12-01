@@ -6,9 +6,10 @@ OpenAPI metadata, which is what lets `/docs` offer a real Authorize dialog
 with per-scope checkboxes. The login flow that mints those tokens lives in
 `fastapi_multiauth.oauth`.
 
-With `client_id=`, `/docs` logs in as that client without the user typing
-it: Swagger UI reads it from `swagger_ui_init_oauth()`, and Scalar from the
-`x-scalar-client-id` extension published on each flow.
+With `client_id=`, the interactive docs log in as that client without the
+user typing it: Swagger UI reads it from `swagger_ui_init_oauth()`, RapiDoc
+from the `x-client-id` extension and Scalar from `x-scalar-client-id`, both
+published on each flow.
 """
 
 from collections.abc import Callable
@@ -35,12 +36,14 @@ def _checked_client_id(client_id: str | None) -> str | None:
 def _publish_client_id(
     scheme: Any, flow_name: str, client_id: str | None, *, pkce: bool
 ) -> None:
-    """Record the docs UI's client on an OpenAPI flow, as Scalar reads it."""
+    """Record the docs UI's client on an OpenAPI flow, as RapiDoc and Scalar read it."""
     if client_id is None:
         return
     flow: OAuthFlow = getattr(cast(OAuth2, scheme.model).flows, flow_name)
+    setattr(flow, "x-client-id", client_id)
     setattr(flow, "x-scalar-client-id", client_id)
     if pkce:
+        setattr(flow, "x-pkce-only", True)
         setattr(flow, "x-usePkce", "SHA-256")
 
 
