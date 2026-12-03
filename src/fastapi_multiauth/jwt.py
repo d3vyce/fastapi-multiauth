@@ -38,8 +38,17 @@ class AnyAudience(enum.Enum):
 
 
 # Inferred "alg" for JWKS entries that omit it (e.g. some Entra/ADFS setups).
+# Post-quantum ML-DSA keys ("kty": "AKP") must carry their own "alg", so
+# none is inferred for them: they load when their "alg" is in `algorithms`
+# and PyJWT supports it.
 _KTY_DEFAULT_ALG = {"RSA": "RS256"}
-_CRV_DEFAULT_ALG = {"P-256": "ES256", "P-384": "ES384", "P-521": "ES512"}
+_CRV_DEFAULT_ALG = {
+    ("EC", "P-256"): "ES256",
+    ("EC", "P-384"): "ES384",
+    ("EC", "P-521"): "ES512",
+    ("OKP", "Ed25519"): "EdDSA",
+    ("OKP", "Ed448"): "EdDSA",
+}
 
 
 class _JWKSFetchError(Exception):
@@ -83,11 +92,12 @@ def _import_pyjwt() -> Any:
 
 def _default_alg(entry: dict[str, Any]) -> str | None:
     """Best-effort default algorithm for a JWKS entry without `alg`."""
-    kty = entry.get("kty")
-    table, key = (
-        (_CRV_DEFAULT_ALG, entry.get("crv")) if kty == "EC" else (_KTY_DEFAULT_ALG, kty)
-    )
-    return table.get(key) if isinstance(key, str) else None
+    kty, crv = entry.get("kty"), entry.get("crv")
+    if not isinstance(kty, str):
+        return None
+    if kty in ("EC", "OKP"):
+        return _CRV_DEFAULT_ALG.get((kty, crv)) if isinstance(crv, str) else None
+    return _KTY_DEFAULT_ALG.get(kty)
 
 
 class _JWKSKeySet:
