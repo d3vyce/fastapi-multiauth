@@ -40,11 +40,9 @@ What the library takes care of, and what stays with you. To report a vulnerabili
 
 ## Quantum computers
 
-A large enough quantum computer would break RSA and elliptic-curve cryptography. Hashes and HMACs only lose part of their margin, and the keys used here keep enough of it. Here is where that leaves each part of the library:
-
-- **Not at risk**: signed cookies and webhook signatures (HMAC-SHA256), `JWTValidator(secret=...)` tokens (`HS*`), [`hash_token`][fastapi_multiauth.hash_token] (SHA-256), PKCE, generated tokens and secrets, and TOTP codes (HMAC over a 160-bit secret).
-- **At risk once such a computer exists**: provider JWTs and ID tokens verified against a JWKS, and DPoP proofs. Their RSA, EC and EdDSA signatures could then be forged. Recorded traffic gives an attacker nothing today: a signature is only checked when the request arrives, and these tokens expire within minutes or hours. The fix is post-quantum signatures (ML-DSA), which needs your provider to sign with them and PyJWT to verify them. Once both do, list the algorithm in `algorithms=`; a JWKS key of the ML-DSA type (`"kty": "AKP"`) carries its own `alg`, so nothing has to be inferred.
-- **Your TLS**: traffic recorded today can be decrypted later, so this is where to act first. Turn on hybrid post-quantum key exchange (`X25519MLKEM768`) where you terminate TLS. The library's own calls to your provider (discovery, JWKS, token exchange) go through httpx and your Python's OpenSSL, which offers that key exchange by default from OpenSSL 3.5.
+- **Not at risk**: HMACs, hashes and generated secrets (cookies, webhooks, `HS*` JWTs, `hash_token`, PKCE, TOTP).
+- **At risk later**: RSA, EC and EdDSA signatures on provider JWTs, ID tokens and DPoP proofs. They are short-lived, so recorded traffic gives nothing today. Add ML-DSA to `algorithms=` once your provider and PyJWT support it.
+- **Act now on TLS**: enable hybrid post-quantum key exchange (`X25519MLKEM768`) where you terminate TLS.
 
 ## Status codes
 
