@@ -23,7 +23,7 @@ What the library takes care of, and what stays with you. To report a vulnerabili
 
 - **Your validator.** The library hands you a credential; deciding whether it is valid is your code.
 - **Storage.** Hash passwords with argon2, scrypt or bcrypt. [`hash_token`][fastapi_multiauth.hash_token] (SHA-256) is for random tokens only.
-- **HTTPS** for your own app.
+- **HTTPS** for your own app, including its [key exchange](#quantum-computers).
 - **TOTP secrets.** Encrypt them at rest: unlike a password, a TOTP secret cannot be stored as a hash. See the [two-factor recipe](recipes/two-factor.md).
 - **Body size limits.** Cap request bodies at your proxy. A webhook source only limits its own with [`max_body_size`](guide/webhooks.md#body-size).
 - **Rate limiting** on login, one-time code and token endpoints, with failed codes capped per account. Refusals are [logged](guide/logging.md) so you can act on them.
@@ -37,6 +37,14 @@ What the library takes care of, and what stays with you. To report a vulnerabili
 - **Introspection answers are cached.** A token revoked at the provider keeps working until its cached answer expires, `cache_ttl` seconds at most.
 - **The discovery URL is configuration.** Never build it from request input.
 - **Sources and validators can be shared across threads.** One instance can serve several threads, each with its own event loop, as on a free-threaded Python build. Requests on one loop share a provider fetch in flight; another loop makes its own. Your validators and `replay_check` run concurrently too, so keep them thread-safe.
+
+## Quantum computers
+
+A large enough quantum computer would break RSA and elliptic-curve cryptography. Hashes and HMACs only lose part of their margin, and the keys used here keep enough of it. Here is where that leaves each part of the library:
+
+- **Not at risk**: signed cookies and webhook signatures (HMAC-SHA256), `JWTValidator(secret=...)` tokens (`HS*`), [`hash_token`][fastapi_multiauth.hash_token] (SHA-256), PKCE, generated tokens and secrets, and TOTP codes (HMAC over a 160-bit secret).
+- **At risk once such a computer exists**: provider JWTs and ID tokens verified against a JWKS, and DPoP proofs. Their RSA, EC and EdDSA signatures could then be forged. Recorded traffic gives an attacker nothing today: a signature is only checked when the request arrives, and these tokens expire within minutes or hours. The fix is post-quantum signatures (ML-DSA), which needs your provider to sign with them and PyJWT to verify them. Once both do, list the algorithm in `algorithms=`; a JWKS key of the ML-DSA type (`"kty": "AKP"`) carries its own `alg`, so nothing has to be inferred.
+- **Your TLS**: traffic recorded today can be decrypted later, so this is where to act first. Turn on hybrid post-quantum key exchange (`X25519MLKEM768`) where you terminate TLS. The library's own calls to your provider (discovery, JWKS, token exchange) go through httpx and your Python's OpenSSL, which offers that key exchange by default from OpenSSL 3.5.
 
 ## Status codes
 
