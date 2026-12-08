@@ -4644,6 +4644,92 @@ class TestOAuth2Sources:
                 client.get("/scoped", headers=header)
             assert client.get("/plain", headers=header).json() == {"scopes": []}
 
+    def test_client_id_is_published_for_the_docs_ui(self):
+        """RapiDoc and Scalar read the client from the flow, Swagger UI from initOAuth."""
+        code = OAuth2AuthorizationCodeBearerAuth(
+            simple_validator,
+            authorization_url="https://idp.example/authorize",
+            token_url="https://idp.example/token",
+            scopes=self.SCOPES,
+            client_id="api-docs",
+        )
+        password = OAuth2PasswordBearerAuth(
+            simple_validator,
+            token_url="/token",
+            client_id="api-docs",
+            scheme_name="Password",
+        )
+
+        app = FastAPI(swagger_ui_init_oauth=code.swagger_ui_init_oauth())
+
+        @app.get("/me")
+        async def me(user=Security(code)):
+            return user
+
+        @app.get("/password")
+        async def by_password(user=Security(password)):
+            return user
+
+        client = TestClient(app)
+        schemes = _openapi(client)["components"]["securitySchemes"]
+        assert schemes["OAuth2AuthorizationCodeBearer"]["flows"][
+            "authorizationCode"
+        ] == {
+            "authorizationUrl": "https://idp.example/authorize",
+            "tokenUrl": "https://idp.example/token",
+            "scopes": self.SCOPES,
+            "x-client-id": "api-docs",
+            "x-scalar-client-id": "api-docs",
+            "x-pkce-only": True,
+            "x-usePkce": "SHA-256",
+        }
+        assert schemes["Password"]["flows"]["password"] == {
+            "tokenUrl": "/token",
+            "scopes": {},
+            "x-client-id": "api-docs",
+            "x-scalar-client-id": "api-docs",
+        }
+        assert code.swagger_ui_init_oauth() == {
+            "clientId": "api-docs",
+            "usePkceWithAuthorizationCodeGrant": True,
+        }
+        assert 'ui.initOAuth({"clientId": "api-docs"' in client.get("/docs").text
+        assert client.get(
+            "/me", headers={"Authorization": f"Bearer {VALID_TOKEN}"}
+        ).json() == {"user": "alice"}
+
+        oidc = OpenIdConnectAuth(
+            simple_validator,
+            openid_connect_url="https://idp.example/.well-known/openid-configuration",
+            client_id="api-docs",
+        )
+        assert oidc.swagger_ui_init_oauth()["clientId"] == "api-docs"
+        assert _openapi(_client(oidc))["components"]["securitySchemes"][
+            "OpenIdConnect"
+        ] == {
+            "type": "openIdConnect",
+            "openIdConnectUrl": "https://idp.example/.well-known/openid-configuration",
+        }
+
+    def test_client_id_is_optional_and_checked(self):
+        auth = self._password()
+        flow = _openapi(_client(auth))["components"]["securitySchemes"][
+            "OAuth2PasswordBearer"
+        ]["flows"]["password"]
+        assert not [key for key in flow if key.startswith("x-")]
+        with pytest.raises(ValueError, match="has no client_id"):
+            auth.swagger_ui_init_oauth()
+
+        for bad in ("", " api-docs"):
+            with pytest.raises(ValueError, match="client_id must be a non-empty"):
+                OAuth2PasswordBearerAuth(
+                    simple_validator, token_url="/token", client_id=bad
+                )
+            with pytest.raises(ValueError, match="client_id must be a non-empty"):
+                OpenIdConnectAuth(
+                    simple_validator, openid_connect_url="/.well-known", client_id=bad
+                )
+
     def test_a_source_without_a_catalogue_accepts_any_scope(self):
         """No catalogue is no claim: the other sources keep working unchanged."""
 
