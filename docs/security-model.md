@@ -23,7 +23,7 @@ What the library takes care of, and what stays with you. To report a vulnerabili
 
 - **Your validator.** The library hands you a credential; deciding whether it is valid is your code.
 - **Storage.** Hash passwords with argon2, scrypt or bcrypt. [`hash_token`][fastapi_multiauth.hash_token] (SHA-256) is for random tokens only.
-- **HTTPS** for your own app.
+- **HTTPS** for your own app, including its [key exchange](#quantum-computers).
 - **TOTP secrets.** Encrypt them at rest: unlike a password, a TOTP secret cannot be stored as a hash. See the [two-factor recipe](recipes/two-factor.md).
 - **Body size limits.** Cap request bodies at your proxy. A webhook source only limits its own with [`max_body_size`](guide/webhooks.md#body-size).
 - **Rate limiting** on login, one-time code and token endpoints, with failed codes capped per account. Refusals are [logged](guide/logging.md) so you can act on them.
@@ -37,6 +37,12 @@ What the library takes care of, and what stays with you. To report a vulnerabili
 - **Introspection answers are cached.** A token revoked at the provider keeps working until its cached answer expires, `cache_ttl` seconds at most.
 - **The discovery URL is configuration.** Never build it from request input.
 - **Sources and validators can be shared across threads.** One instance can serve several threads, each with its own event loop, as on a free-threaded Python build. Requests on one loop share a provider fetch in flight; another loop makes its own. Your validators and `replay_check` run concurrently too, so keep them thread-safe.
+
+## Quantum computers
+
+- **Not at risk**: HMACs, hashes and generated secrets (cookies, webhooks, `HS*` JWTs, `hash_token`, PKCE, TOTP).
+- **At risk later**: RSA, EC and EdDSA signatures on provider JWTs, ID tokens and DPoP proofs. They are short-lived, so recorded traffic gives nothing today. Add ML-DSA to `algorithms=` once your provider and PyJWT support it.
+- **Act now on TLS**: enable hybrid post-quantum key exchange (`X25519MLKEM768`) where you terminate TLS.
 
 ## Status codes
 
