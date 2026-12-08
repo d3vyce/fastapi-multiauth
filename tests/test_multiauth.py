@@ -3418,8 +3418,27 @@ class TestJWTValidatorJWKSRobustness:
         assert _default_alg({"kty": "EC", "crv": "P-384"}) == "ES384"
         assert _default_alg({"kty": "EC", "crv": "P-521"}) == "ES512"
         assert _default_alg({"kty": "RSA"}) == "RS256"
+        assert _default_alg({"kty": "OKP", "crv": "Ed25519"}) == "EdDSA"
+        assert _default_alg({"kty": "OKP", "crv": "Ed448"}) == "EdDSA"
+        assert _default_alg({"kty": "OKP", "crv": "X25519"}) is None
+        assert _default_alg({"kty": "OKP", "crv": "P-256"}) is None
+        assert _default_alg({"kty": "EC", "crv": "Ed25519"}) is None
         assert _default_alg({"kty": "OKP"}) is None
+        assert _default_alg({"kty": "EC", "crv": 1}) is None
+        assert _default_alg({"kty": "AKP", "pub": "AA"}) is None
+        assert _default_alg({"kty": ["RSA"]}) is None
         assert _default_alg({}) is None
+
+    @respx.mock
+    def test_alg_less_ed25519_jwks_key_is_used(self):
+        """An Ed25519 JWKS entry without 'alg' verifies EdDSA tokens when allowed."""
+        key = ed25519.Ed25519PrivateKey.generate()
+        entry = json.loads(pyjwt.algorithms.OKPAlgorithm.to_jwk(key.public_key()))
+        respx.get(self.JWKS_URL).respond(json={"keys": [{**entry, "kid": "ed1"}]})
+        token = pyjwt.encode(_claims(), key, algorithm="EdDSA", headers={"kid": "ed1"})
+        client = _auth_client(_jwks_validator(self.JWKS_URL, algorithms=["EdDSA"]))
+        assert _status(client, token) == 200
+        assert _status(_auth_client(_jwks_validator(self.JWKS_URL)), token) == 503
 
     @respx.mock
     def test_unusable_jwks_entries_never_break_valid_keys(self):
