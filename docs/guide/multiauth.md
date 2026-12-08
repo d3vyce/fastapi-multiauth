@@ -21,6 +21,18 @@ Sources are tried **in order**, and the first one that finds a credential decide
 
 Put the bearer source first: when a request carries both a token and a cookie, the token the client sent on purpose wins over the cookie the browser attached on its own.
 
+## Knowing which source authenticated
+
+Each source has its own validator, so let it say how the user signed in. Return the same type from each, with a field naming the source, and check it in the route:
+
+```python
+--8<-- "docs_src/multiauth/which_source.py"
+```
+
+Here only a browser session can delete the account: an API token gets a 403.
+
+[CSRF protection](cookie-sessions.md#csrf) needs no such check. The cookie source applies it only when the cookie authenticated the request, so tokens on the same route are never affected.
+
 ## Optional authentication
 
 `optional()` returns a copy that gives `None` instead of a 401 when the request has **no** credential. Use it for pages that work for everyone but show more to signed-in users:

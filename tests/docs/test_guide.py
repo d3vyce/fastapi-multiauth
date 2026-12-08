@@ -264,6 +264,21 @@ def test_multiauth():
     assert response.headers["www-authenticate"] == "Bearer"
 
 
+def test_multiauth_which_source():
+    client = _client("multiauth.which_source", base_url=HTTPS)
+    token = _bearer("user_alice-token")
+    assert client.get("/me", headers=token).json() == {"name": "alice", "via": "token"}
+    assert client.delete("/me", headers=token).status_code == 403
+
+    from docs_src.multiauth.which_source import session
+
+    _sign_in(client, session, "alice")
+    assert client.get("/me").json() == {"name": "alice", "via": "session"}
+    assert client.delete("/me").json() == {"deleted": "alice"}
+    cross_site = {"Sec-Fetch-Site": "cross-site"}
+    assert client.delete("/me", headers=cross_site).status_code == 403
+
+
 def test_optional():
     client = _client("multiauth.optional")
     assert client.get("/articles/a").json()["show_drafts"] is False
