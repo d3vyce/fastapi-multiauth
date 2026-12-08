@@ -210,6 +210,10 @@ def test_jwt_oauth2_source(provider):
     scheme = client.get("/openapi.json").json()["components"]["securitySchemes"]
     flow = next(iter(scheme.values()))["flows"]["authorizationCode"]
     assert flow["scopes"] == {"invoices:read": "Read invoices"}
+    assert flow["x-client-id"] == flow["x-scalar-client-id"] == "api-docs"
+    docs = client.get("/docs").text
+    assert '"clientId": "api-docs"' in docs
+    assert '"usePkceWithAuthorizationCodeGrant": true' in docs
     granted = idp.sign(iss=idp.REALM, aud="my-api", sub="42", scope="invoices:read")
     assert client.get("/invoices", headers=_bearer(granted)).status_code == 200
     denied = idp.sign(iss=idp.REALM, aud="my-api", sub="42", scope="profile")
