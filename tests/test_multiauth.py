@@ -1598,7 +1598,7 @@ class TestRequestForwarding:
 class TestAuthSource:
     def test_abstract_base(self):
         with pytest.raises(TypeError):
-            AuthSource()  # ty: ignore[call-non-callable]
+            AuthSource()  # ty: ignore[abstract-class-instantiation]
         for auth in [
             HTTPBearerAuth(simple_validator),
             APIKeyCookieAuth("session", cookie_validator),
@@ -5677,8 +5677,12 @@ class TestTOTP:
         for short in ["AA", "JBSWY3DPEHPK3PX"]:
             with pytest.raises(ValueError, match="at least 80 bits, 16 characters"):
                 totp_verify(short, "000000")
+
+        class LegacyTOTP(pyotp.TOTP):
+            min_secret_length_bits = 80
+
         legacy = "JBSWY3DPEHPK3PXP"
-        assert totp_verify(legacy, pyotp.TOTP(legacy).at(self.NOW)) == self.STEP
+        assert totp_verify(legacy, LegacyTOTP(legacy).at(self.NOW)) == self.STEP
 
     def test_window_must_be_a_non_negative_integer(self):
         for window in [-1, True, 1.5]:
