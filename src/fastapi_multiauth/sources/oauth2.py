@@ -9,7 +9,8 @@ with per-scope checkboxes. The login flow that mints those tokens lives in
 With `client_id=`, the interactive docs log in as that client without the
 user typing it: Swagger UI reads it from `swagger_ui_init_oauth()`, RapiDoc
 from the `x-client-id` extension and Scalar from `x-scalar-client-id`, both
-published on each flow.
+published on each OAuth 2.0 flow. An OpenID Connect scheme has no flow in
+OpenAPI, so `OpenIdConnectAuth` only presets Swagger UI.
 """
 
 from collections.abc import Callable
@@ -188,7 +189,7 @@ class OpenIdConnectAuth(_DocsClientSource):
         validator: Sync or async callable returning the identity, or raising to refuse.
         openid_connect_url: URL of the provider's discovery document.
         allow_dpop_bound: Accept a DPoP-bound token (`cnf.jkt`) without its proof.
-        client_id: Public client the interactive docs log in as; see
+        client_id: Public client Swagger UI logs in as; see
             `swagger_ui_init_oauth()`. Never pair it with a secret.
         scheme_name: Name of the security scheme in OpenAPI, `OpenIdConnect` by default.
         description: Description of the security scheme in OpenAPI.
