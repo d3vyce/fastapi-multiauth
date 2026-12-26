@@ -2347,6 +2347,7 @@ class TestDecodeStateOpenRedirectGuard:
             ("/\n/evil.example.com", self.APP),
             ("javascript:alert(1)", self.APP),
             ("dashboard", self.APP),
+            ("/\ud800", self.APP),
             ("http://[::1", self.APP),
             ("https://evil.example.com@app.example.com/x", self.APP),
             ("https://app.example.com@evil.example.com/x", self.APP),
@@ -5551,6 +5552,7 @@ class TestValidateIDToken:
             (_id_claims(nonce="other"), "n-123"),
             (_id_claims(), "n-123"),
             (_id_claims(nonce=123), "n-123"),
+            (_id_claims(nonce="\ud800"), "n-123"),
             (_id_claims(nonce=""), ""),
         ]:
             await self._refused(_id_token(claims), "nonce", nonce=expected)
@@ -7587,6 +7589,7 @@ class TestDPoP:
             "ath type": self._proof(token, ath=7),
             "empty jti": self._proof(token, jti=""),
             "jti type": self._proof(token, jti=7),
+            "jti surrogate": self._proof(token, jti="\ud800"),
             **{
                 f"no {c}": self._proof(token, drop=(c,))
                 for c in ("jti", "htm", "htu", "iat", "ath")
@@ -7659,7 +7662,11 @@ class TestDPoP:
     def test_the_token_must_be_bound_to_the_proof_key(self, caplog):
         caplog.set_level(logging.WARNING, logger="fastapi_multiauth")
         client = _client(self._source())
-        for token in [self._token(_EC_KEY_2), _hs_token(_claims())]:
+        for token in [
+            self._token(_EC_KEY_2),
+            _hs_token(_claims()),
+            _hs_token(_claims(cnf={"jkt": "\ud800"})),
+        ]:
             caplog.clear()
             response = self._get(client, token, self._proof(token))
             assert response.status_code == 401

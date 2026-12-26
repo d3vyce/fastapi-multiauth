@@ -456,6 +456,22 @@ def record_verified_jkt(claims: Mapping[str, Any]) -> None:
         binding.jkt = claims_jkt(claims) if "cnf" in claims else None
 
 
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def has_surrogate(text: str) -> bool:
+    """Whether `text` holds a lone surrogate, which JSON allows and UTF-8 does not."""
+    return _SURROGATE.search(text) is not None
+
+
+def same_text(presented: str, expected: str) -> bool:
+    """Compare untrusted text in constant time, lone surrogates included."""
+    return hmac.compare_digest(
+        presented.encode(errors="surrogatepass"),
+        expected.encode(errors="surrogatepass"),
+    )
+
+
 def finite_number(value: Any) -> float | None:
     """`value` as a finite number, `None` when it is not one (booleans included)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):

@@ -1,7 +1,6 @@
 """Pure OAuth helpers: state, PKCE, and the authorization redirect (no I/O)."""
 
 import hashlib
-import hmac
 import json
 import secrets
 from collections.abc import Sequence
@@ -13,7 +12,7 @@ from fastapi.responses import RedirectResponse
 
 from .._http import _require_https
 from ..exceptions import OAuthStateError
-from ..utils import b64url_decode, b64url_encode
+from ..utils import b64url_decode, b64url_encode, has_surrogate, same_text
 
 __all__ = [
     "oauth_build_authorization_redirect",
@@ -126,6 +125,8 @@ def _destination_allowed(destination: str, allowed_hosts: Sequence[str]) -> bool
     # ("/\t/evil.com" becomes "//evil.com"), so reject control chars outright.
     if "\\" in destination or any(ch <= " " for ch in destination):
         return False
+    if has_surrogate(destination):
+        return False
     try:
         parsed = urlsplit(destination)
     except ValueError:
@@ -148,9 +149,7 @@ def _verified_payload(
     try:
         payload = json.loads(b64url_decode(state).decode("utf-8"))
         token = payload.get("n") if isinstance(payload, dict) else None
-        matches = isinstance(token, str) and hmac.compare_digest(
-            token.encode(), expected_state_token.encode()
-        )
+        matches = isinstance(token, str) and same_text(token, expected_state_token)
     except (ValueError, RecursionError):
         return None
     return payload if matches else None

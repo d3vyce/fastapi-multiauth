@@ -2,7 +2,6 @@
 
 import enum
 import hashlib
-import hmac
 import json
 import re
 import string
@@ -27,10 +26,12 @@ from ..utils import (
     ensure_async,
     finite_number,
     first_use,
+    has_surrogate,
     normalize_origin,
     refusal,
     require_nonnegative_seconds,
     require_positive_seconds,
+    same_text,
     url_origin,
 )
 
@@ -233,9 +234,7 @@ class HTTPDPoPAuth(ValidatedAuthSource):
             credential, scopes=scopes, request=request
         )
         bound = await self._jkt(identity) if self._jkt else claims_jkt(identity)
-        if not isinstance(bound, str) or not hmac.compare_digest(
-            bound.encode(), thumbprint.encode()
-        ):
+        if not isinstance(bound, str) or not same_text(bound, thumbprint):
             raise self._proof_error("dpop_key_mismatch")
         if self._replay_check is not None and not await first_use(
             self._replay_check, jti, iat + self._proof_max_age + self._leeway, request
@@ -321,7 +320,7 @@ class HTTPDPoPAuth(ValidatedAuthSource):
         ):
             raise self._proof_error("invalid_dpop_proof")
         jti = claims["jti"]
-        if not isinstance(jti, str) or not jti:
+        if not isinstance(jti, str) or not jti or has_surrogate(jti):
             raise self._proof_error("invalid_dpop_proof")
         htu, expected_url = claims["htu"], self._request_url(request)
         if (
@@ -333,10 +332,6 @@ class HTTPDPoPAuth(ValidatedAuthSource):
             raise self._proof_error("invalid_dpop_proof")
         ath = claims["ath"]
         expected_ath = b64url_encode(hashlib.sha256(token.encode()).digest())
-        if (
-            not isinstance(ath, str)
-            or not ath.isascii()
-            or not hmac.compare_digest(ath, expected_ath)
-        ):
+        if not isinstance(ath, str) or not same_text(ath, expected_ath):
             raise self._proof_error("invalid_dpop_proof")
         return thumbprint, jti, iat
