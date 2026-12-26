@@ -460,7 +460,10 @@ def finite_number(value: Any) -> float | None:
     """`value` as a finite number, `None` when it is not one (booleans included)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return value if math.isfinite(value) else None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def require_scopes(claims: dict[str, Any], claim: str, scopes: list[str]) -> None:

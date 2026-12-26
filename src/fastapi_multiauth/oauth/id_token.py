@@ -8,6 +8,7 @@ from typing import Any
 from .._http import DEFAULT_TIMEOUT, _require_https
 from ..exceptions import OAuthIDTokenError
 from ..jwt import (
+    _DECODE_ERRORS,
     _import_pyjwt,
     _JWKSKeySet,
     _JWKSUnavailable,
@@ -118,7 +119,7 @@ async def oauth_validate_id_token(
             leeway=leeway,
             options={"require": list(_REQUIRED_CLAIMS)},
         )
-    except (pyjwt.PyJWTError, TypeError, ValueError) as exc:
+    except (pyjwt.PyJWTError, *_DECODE_ERRORS) as exc:
         raise OAuthIDTokenError(f"ID token failed validation: {exc}") from exc
     claims = decoded["payload"]
     azp = claims.get("azp")
