@@ -1,7 +1,6 @@
 """OpenID Connect ID token validation (OIDC Core §3.1.3.7), needs the `jwt` extra."""
 
 import functools
-import hmac
 from collections.abc import Sequence
 from typing import Any
 
@@ -16,7 +15,7 @@ from ..jwt import (
     _reject_symmetric,
     _UnknownKey,
 )
-from ..utils import b64url_encode, require_nonnegative_seconds
+from ..utils import b64url_encode, require_nonnegative_seconds, same_text
 
 __all__ = ["oauth_validate_id_token"]
 
@@ -42,7 +41,7 @@ def _check_at_hash(pyjwt: Any, alg: str, claim: Any, access_token: str) -> None:
     except UnicodeEncodeError:
         raise OAuthIDTokenError("ID token at_hash does not match") from None
     expected = b64url_encode(digest[: len(digest) // 2])
-    if not hmac.compare_digest(claim.encode(), expected.encode()):
+    if not same_text(claim, expected):
         raise OAuthIDTokenError("ID token at_hash does not match")
 
 
@@ -133,7 +132,7 @@ async def oauth_validate_id_token(
         if (
             not nonce
             or not isinstance(presented, str)
-            or not hmac.compare_digest(presented.encode(), nonce.encode())
+            or not same_text(presented, nonce)
         ):
             raise OAuthIDTokenError("ID token nonce does not match")
     if access_token is not None:
