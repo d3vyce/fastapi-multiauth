@@ -1,3 +1,4 @@
+import itertools
 import os
 from typing import Annotated
 
@@ -15,6 +16,7 @@ from fastapi_multiauth import (
 
 SECRET_KEY = os.environ["SECRET_KEY"]
 TOKENS: dict[int, dict] = {}
+TOKEN_IDS = itertools.count(1)
 
 
 async def validate_session(username: str) -> str:
@@ -47,7 +49,7 @@ app = FastAPI()
 @app.post("/tokens")
 async def create_token(name: str, owner: FreshSessionUser):
     token = api_tokens.generate_token()
-    token_id = len(TOKENS) + 1
+    token_id = next(TOKEN_IDS)
     TOKENS[token_id] = {"name": name, "owner": owner, "hash": hash_token(token)}
     return {"id": token_id, "token": token}  # shown once, never again
 
