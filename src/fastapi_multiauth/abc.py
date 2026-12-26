@@ -20,6 +20,7 @@ from fastapi_multiauth.exceptions import (
 )
 from fastapi_multiauth.utils import (
     add_challenge,
+    authorization_scheme,
     challenge_headers,
     credential_age,
     ensure_async,
@@ -405,10 +406,15 @@ class AuthSource(ABC):
             self._log(logging.DEBUG, "authenticated")
         return identity
 
-    def _missing_credential(self) -> UnauthorizedError:
-        """Log and build the 401 for a request carrying no credential for this source."""
-        self._log(logging.INFO, "missing_credential", 401)
+    def _unauthorized(self, reason: str, level: int) -> UnauthorizedError:
+        """Log and build a 401 carrying this source's challenge."""
+        self._log(level, reason, 401)
         return UnauthorizedError(headers=challenge_headers(self.www_authenticate()))
+
+    def _declines_authorization(self, request: HTTPConnection) -> bool:
+        """Whether `request`, which `extract()` found nothing in, has a header of this scheme."""
+        scheme = authorization_scheme(request)
+        return scheme is not None and self.authorization_scheme in (scheme, "*")
 
     def _log(self, level: int, reason: str, status: int | None = None) -> None:
         """Log one decision of this source."""
@@ -424,7 +430,9 @@ class AuthSource(ABC):
     def optional(self) -> Self:
         """Return a copy that yields `None` instead of a 401 when no credential is sent.
 
-        A credential that is sent and refused still gets its 401 or 403.
+        A credential that is sent and refused still gets its 401 or 403, as
+        does an `Authorization` header of this source's scheme it does not
+        take, such as a token without the expected prefix.
 
         Raises:
             ValueError: On a copy made by `fresh()` or `stepped_up()`.
@@ -574,7 +582,7 @@ class AuthSource(ABC):
         if record is None:
             if await self.extract(request) is not None:
                 raise _wiring_error(self)
-            raise self._missing_credential()
+            raise self._unauthorized("missing_credential", logging.INFO)
         await self._check_record(request, record, window)
 
     async def _check_record(
@@ -750,9 +758,11 @@ class AuthSource(ABC):
         credential = await self.extract(request)
         if credential is None:
             if self._optional:
+                if self._declines_authorization(request):
+                    raise self._unauthorized("unclaimed_authorization", logging.WARNING)
                 self._log(logging.DEBUG, "anonymous")
                 return None
-            raise self._missing_credential()
+            raise self._unauthorized("missing_credential", logging.INFO)
         return await self._authenticate_with_challenge(
             credential, scopes, request=request
         )

@@ -3650,6 +3650,22 @@ class TestOptionalAuth:
         schema = app.openapi()["paths"]["/maybe"]["get"]
         assert schema["security"] == [{"HTTPBearer": []}]
 
+    def test_unclaimed_token_is_not_anonymous(self, caplog):
+        caplog.set_level(logging.WARNING, logger="fastapi_multiauth")
+        source = HTTPBearerAuth(simple_validator, prefix="user_")
+        client = TestClient(_app(self._routes(source)))
+        for value in ["Bearer alice", "bearer alice", "Bearer", "Bearer\talice"]:
+            caplog.clear()
+            response = client.get("/maybe", headers={"Authorization": value})
+            assert response.status_code == 401, value
+            assert response.headers["www-authenticate"] == "Bearer"
+            assert [r.auth_reason for r in caplog.records] == [
+                "unclaimed_authorization"
+            ]
+        for headers in [{}, {"Authorization": "Basic YTpi"}, {"Authorization": ""}]:
+            response = client.get("/maybe", headers=headers)
+            assert response.json() == {"user": None}, headers
+
     def test_multiauth_none_only_when_no_source_matches(self):
         auth = MultiAuth(
             HTTPBearerAuth(simple_validator),

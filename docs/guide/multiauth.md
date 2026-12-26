@@ -41,7 +41,7 @@ Here only a browser session can delete the account: an API token gets a 403.
 --8<-- "docs_src/multiauth/optional.py"
 ```
 
-A credential that is present but invalid still gets a 401: `optional()` never turns a bad token into an anonymous visitor. It works on single sources and on `MultiAuth`.
+A credential that is present but invalid still gets a 401: `optional()` never turns a bad token into an anonymous visitor, one without the expected prefix included. To accept tokens of several prefixes on one route, combine the sources in a `MultiAuth` and make that optional. It works on single sources and on `MultiAuth`.
 
 !!! warning
     `optional()` cannot be combined with [scopes](scopes.md) or [step-up](step-up.md) guards: an anonymous visitor can never satisfy them.
