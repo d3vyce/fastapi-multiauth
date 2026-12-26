@@ -26,6 +26,7 @@ from .utils import (
 logger = logging.getLogger(__name__)
 
 _MIN_SECRET_BYTES = 32
+_DECODE_ERRORS = (TypeError, ValueError, OverflowError, RecursionError)
 
 
 class AnyAudience(enum.Enum):
@@ -142,7 +143,7 @@ class _JWKSKeySet:
         """
         try:
             kid = self._jwt.get_unverified_header(token).get("kid")
-        except self._jwt.InvalidTokenError:
+        except (self._jwt.InvalidTokenError, RecursionError):
             raise _MalformedToken() from None
         if self._cache_stale():
             await self._refresh()
@@ -402,7 +403,7 @@ class JWTValidator:
                 leeway=self._leeway,
                 options=self._decode_options,
             )
-        except (self._jwt.exceptions.PyJWTError, TypeError, ValueError) as exc:
+        except (self._jwt.exceptions.PyJWTError, *_DECODE_ERRORS) as exc:
             raise refusal(UnauthorizedError(), self._decode_reason(exc)) from None
         claims = decoded["payload"]
         self._reject_other_kinds(decoded["header"], claims)

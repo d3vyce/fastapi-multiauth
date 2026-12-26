@@ -19,7 +19,7 @@ from fastapi.security.http import HTTPBase
 from fastapi_multiauth.exceptions import UnauthorizedError
 
 from ..abc import ValidatedAuthSource
-from ..jwt import _import_pyjwt
+from ..jwt import _DECODE_ERRORS, _import_pyjwt
 from ..utils import (
     authorization_credential,
     b64url_encode,
@@ -97,7 +97,10 @@ def _normalize_url(url: str) -> str | None:
     origin = url_origin(url)
     if origin is None:
         return None
-    return origin + _normalize_path(urlsplit(url).path)
+    try:
+        return origin + _normalize_path(urlsplit(url).path)
+    except UnicodeEncodeError:
+        return None
 
 
 class HTTPDPoPAuth(ValidatedAuthSource):
@@ -278,7 +281,7 @@ class HTTPDPoPAuth(ValidatedAuthSource):
             raise self._proof_error("invalid_dpop_proof")
         try:
             header = self._jwt.get_unverified_header(proofs[0])
-        except self._jwt.InvalidTokenError:
+        except (self._jwt.InvalidTokenError, RecursionError):
             raise self._proof_error("invalid_dpop_proof") from None
         jwk, alg, typ = header.get("jwk"), header.get("alg"), header.get("typ")
         if (
@@ -307,7 +310,7 @@ class HTTPDPoPAuth(ValidatedAuthSource):
                     "verify_iat": False,
                 },
             )
-        except (self._jwt.exceptions.PyJWTError, TypeError, ValueError):
+        except (self._jwt.exceptions.PyJWTError, *_DECODE_ERRORS):
             raise self._proof_error("invalid_dpop_proof") from None
         if cached is None:
             self._remember_key(cache_key, key)
@@ -330,8 +333,10 @@ class HTTPDPoPAuth(ValidatedAuthSource):
             raise self._proof_error("invalid_dpop_proof")
         ath = claims["ath"]
         expected_ath = b64url_encode(hashlib.sha256(token.encode()).digest())
-        if not isinstance(ath, str) or not hmac.compare_digest(
-            ath.encode(), expected_ath.encode()
+        if (
+            not isinstance(ath, str)
+            or not ath.isascii()
+            or not hmac.compare_digest(ath, expected_ath)
         ):
             raise self._proof_error("invalid_dpop_proof")
         return thumbprint, jti, iat

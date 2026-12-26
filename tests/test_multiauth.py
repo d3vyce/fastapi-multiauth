@@ -2953,6 +2953,12 @@ class TestJWTValidatorSymmetric:
         client = _auth_client(JWTValidator(secret=JWT_SECRET, required_claims=()))
         assert _status(client, no_exp) == 200
 
+    def test_undecodable_tokens_are_refused(self):
+        client = _auth_client(JWTValidator(secret=JWT_SECRET))
+        assert _status(client, _NESTED_JWT) == 401
+        for claim in ["exp", "nbf"]:
+            assert _status(client, _hs_token(_claims(**{claim: math.inf}))) == 401
+
     def test_id_and_refresh_tokens_are_refused(self):
         """A token marked as another kind by its claims is not an access token."""
         client = _auth_client(JWTValidator(secret=JWT_SECRET))
@@ -3429,6 +3435,12 @@ class TestJWTValidatorJWKSRobustness:
         assert _default_alg({"kty": "AKP", "pub": "AA"}) is None
         assert _default_alg({"kty": ["RSA"]}) is None
         assert _default_alg({}) is None
+
+    @respx.mock
+    def test_a_nested_token_header_is_refused(self):
+        respx.get(self.JWKS_URL).respond(json={"keys": [_jwk(_RSA_KEY_1, "k1")]})
+        client = _auth_client(_jwks_validator(self.JWKS_URL))
+        assert _status(client, _NESTED_JWT) == 401
 
     @respx.mock
     def test_alg_less_ed25519_jwks_key_is_used(self):
@@ -7430,6 +7442,9 @@ class TestIntrospectionValidator:
             self._validator(cache_size=0)
 
 
+_NESTED_JWT = (
+    b64url_encode(b'{"alg":"HS256","x":' + b"[" * 3000 + b"]" * 3000 + b"}") + ".e30.AA"
+)
 _EC_KEY = ec.generate_private_key(ec.SECP256R1())
 _EC_KEY_2 = ec.generate_private_key(ec.SECP256R1())
 _ED_KEY = ed25519.Ed25519PrivateKey.generate()
@@ -7562,6 +7577,12 @@ class TestDPoP:
             "stale": self._proof(token, iat=now - 120),
             "future": self._proof(token, iat=now + 60),
             "iat type": self._proof(token, iat="now"),
+            "iat overflow": self._proof(token, iat=10**400),
+            "exp infinite": self._proof(token, exp=math.inf),
+            "nbf infinite": self._proof(token, nbf=math.inf),
+            "nested header": _NESTED_JWT,
+            "htu surrogate": self._proof(token, htu="http://testserver/\ud800"),
+            "ath surrogate": self._proof(token, ath="\ud800"),
             "ath": self._proof(token, ath=_ath("another-token")),
             "ath type": self._proof(token, ath=7),
             "empty jti": self._proof(token, jti=""),
