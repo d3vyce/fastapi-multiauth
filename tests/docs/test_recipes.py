@@ -47,6 +47,11 @@ def test_personal_access_tokens():
     client.delete(f"/tokens/{created['id']}")
     assert client.get("/whoami", headers=_bearer(created["token"])).status_code == 401
 
+    first, kept = (client.post("/tokens", params={"name": n}).json() for n in "ab")
+    client.delete(f"/tokens/{first['id']}")
+    assert client.post("/tokens", params={"name": "c"}).json()["id"] != kept["id"]
+    assert client.get("/whoami", headers=_bearer(kept["token"])).status_code == 200
+
 
 def test_role_gated_routes():
     from fastapi import Response
