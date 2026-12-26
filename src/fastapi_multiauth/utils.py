@@ -492,8 +492,8 @@ def service_unavailable(reason: str) -> HTTPException:
     """The 503 for a provider that cannot be reached, tagged with `reason`."""
     return refusal(
         HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Authentication temporarily unavailable",
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Authentication temporarily unavailable",
         ),
         reason,
     )
