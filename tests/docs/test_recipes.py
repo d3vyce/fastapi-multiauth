@@ -210,6 +210,41 @@ def test_two_factor(monkeypatch):
     assert phone.post("/login", json=good).json() == {"mfa_required": False}
 
 
+def test_two_factor_enrolment_cannot_be_guessed(monkeypatch):
+    from docs_src.recipes import two_factor
+
+    account = two_factor.Account(password=two_factor.hash_password("builder"))
+    monkeypatch.setitem(two_factor.ACCOUNTS, "bob", account)
+    now = [int(time.time())]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    good = {"username": "bob", "password": "builder"}
+    client = browser(two_factor.app, base_url=HTTPS)
+
+    def enroll() -> pyotp.TOTP:
+        client.post("/login", json=good)
+        authenticator = pyotp.parse_uri(client.post("/2fa/enroll").json()["uri"])
+        assert isinstance(authenticator, pyotp.TOTP)
+        return authenticator
+
+    def confirm(code: str) -> int:
+        return client.post("/2fa/confirm", json={"code": code}).status_code
+
+    authenticator = enroll()
+    now[0] += 301
+    assert confirm(authenticator.at(now[0])) == 401
+
+    now[0] += 300
+    client.post("/login", json=good)
+    assert confirm(authenticator.at(now[0])) == 400
+
+    authenticator = enroll()
+    for _ in range(5):
+        assert confirm("not a code") == 400
+    assert confirm(authenticator.at(now[0])) == 400
+
+    assert confirm(enroll().at(now[0])) == 200
+
+
 def test_audit_routes():
     from docs_src.recipes.test_audit_routes import test_no_unguarded_routes
 

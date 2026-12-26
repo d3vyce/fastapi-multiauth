@@ -23,6 +23,7 @@ from fastapi_multiauth import AuthenticationMethodReference as AMR
 SECRET_KEY = os.environ["SECRET_KEY"]
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 900
+ENROLMENT_SECONDS = 600
 
 
 def hash_password(password: str, salt: bytes | None = None) -> bytes:
@@ -35,10 +36,17 @@ def check_password(password: str, stored: bytes) -> bool:
 
 
 @dataclass
+class Enrolment:
+    secret: str
+    expires_at: float
+    failures: int = 0
+
+
+@dataclass
 class Account:
     password: bytes
     totp_secret: str | None = None
-    pending_secret: str | None = None
+    enrolment: Enrolment | None = None
     last_step: int | None = None
     recovery_hashes: list[str] = field(default_factory=list)
     failures: int = 0
@@ -71,7 +79,6 @@ mfa_pending = APIKeyCookieAuth(
     name="__Host-mfa-pending", validator=validate_user, secret_key=SECRET_KEY, ttl=300
 )
 strong = session.stepped_up(["mfa"])
-CurrentUser = Annotated[str, Security(session)]
 FreshUser = Annotated[str, Security(session.fresh(max_age=300))]
 PendingUser = Annotated[str, Security(mfa_pending)]
 StrongUser = Annotated[str, Security(strong)]
@@ -140,20 +147,25 @@ async def enroll(username: FreshUser):
     account = ACCOUNTS[username]
     if account.totp_secret is not None:
         raise HTTPException(status_code=409, detail="2FA is already on")
-    account.pending_secret = totp_generate_secret()
-    uri = totp_provisioning_uri(account.pending_secret, username, "Example")
-    return {"uri": uri}
+    secret = totp_generate_secret()
+    account.enrolment = Enrolment(secret, time.time() + ENROLMENT_SECONDS)
+    return {"uri": totp_provisioning_uri(secret, username, "Example")}
 
 
 @app.post("/2fa/confirm")
-async def confirm(body: Code, response: Response, username: CurrentUser):
+async def confirm(body: Code, response: Response, username: FreshUser):
     account = ACCOUNTS[username]
-    secret = account.pending_secret
-    step = totp_verify(secret, body.code) if secret else None
+    enrolment = account.enrolment
+    if enrolment is None or enrolment.expires_at < time.time():
+        raise HTTPException(status_code=400, detail="Start enrolling again")
+    step = totp_verify(enrolment.secret, body.code)
     if step is None:
+        enrolment.failures += 1
+        if enrolment.failures >= MAX_FAILURES:
+            account.enrolment = None
         raise HTTPException(status_code=400, detail="Invalid code")
-    account.totp_secret = secret
-    account.pending_secret = None
+    account.totp_secret = enrolment.secret
+    account.enrolment = None
     account.last_step = step
     codes = [secrets.token_hex(10) for _ in range(10)]
     account.recovery_hashes = [hash_token(code) for code in codes]
