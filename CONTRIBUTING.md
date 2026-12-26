@@ -31,6 +31,7 @@ CI also runs the tests on Python 3.11 to 3.15, on the free-threaded 3.14t and 3.
 ## Tests
 
 - `tests/test_multiauth.py` holds the unit tests. Cover each new behaviour, refusals included, and check error messages with `pytest.raises(..., match=...)`.
+- `tests/test_fuzz.py` sends generated hostile input to every parser: a refusal is fine, any other exception is a bug. Add a source or a claim there when it reads something the caller controls.
 - `tests/docs/` runs every documentation example, so an example that stops working fails the build.
 - For a change on a hot path, run the benchmarks with `uv run pytest benchmarks --codspeed`. CodSpeed compares them on each pull request.
 
