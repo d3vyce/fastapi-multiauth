@@ -68,8 +68,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
-      - name: Pin FastAPI to the declared floor
-        run: uv pip install "fastapi==0.123.0"
+      - name: Pin FastAPI and PyJWT to their declared floors
+        run: uv pip install "fastapi==0.123.0" "pyjwt==2.13.0"
 
       - name: Run unit tests without re-syncing away the pin
         run: uv run --no-sync pytest -q
