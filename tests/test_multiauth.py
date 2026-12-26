@@ -115,6 +115,7 @@ from fastapi_multiauth.utils import (
     ensure_async,
     first_use,
     record_verified_jkt,
+    refusal_reason,
     step_up_challenge,
     verified_jkt,
 )
@@ -7331,6 +7332,26 @@ class TestIntrospectionValidator:
             else:
                 assert all(isinstance(r, UnauthorizedError) for r in results)
                 assert len({id(r) for r in results}) == 3
+
+    @pytest.mark.anyio
+    @respx.mock
+    async def test_concurrent_requests_share_an_outage_as_a_503(self):
+        async def slow(request):
+            await asyncio.sleep(0.05)
+            return httpx.Response(500)
+
+        route = respx.post(self.URL).mock(side_effect=slow)
+        validator = self._validator()
+        results = await asyncio.gather(
+            *(validator("t") for _ in range(3)), return_exceptions=True
+        )
+        assert route.call_count == 1
+        for result in results:
+            assert isinstance(result, HTTPException)
+            assert result.status_code == 503
+            assert result.detail == "Authentication temporarily unavailable"
+            assert refusal_reason(result) == "introspection_unavailable"
+        assert len({id(r) for r in results}) == 3
 
     @pytest.mark.anyio
     @respx.mock
