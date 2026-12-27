@@ -5,6 +5,7 @@ import secrets
 import time
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from fastapi_multiauth import APIKeyCookieAuth, DeviceCookie, UnauthorizedError
@@ -61,7 +62,8 @@ async def login(credentials: Credentials, request: Request, response: Response):
     device_id = device.device_id(request, username, binding=stored.hex())
     key = (username, device_id)
     record_attempt(key)
-    if not check_password(credentials.password, stored) or username not in PASSWORDS:
+    valid = await run_in_threadpool(check_password, credentials.password, stored)
+    if not valid or username not in PASSWORDS:
         raise UnauthorizedError()
     ATTEMPTS[key].pop()
     session.set_cookie(response, username)
