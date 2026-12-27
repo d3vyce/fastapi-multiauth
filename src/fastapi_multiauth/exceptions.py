@@ -135,3 +135,10 @@ class OAuthIDTokenError(OAuthError):
     check out, or the provider's keys could not be fetched. Do not trust
     any of its claims.
     """
+
+
+class OAuthLogoutTokenError(OAuthError):
+    """The OpenID Connect logout token failed validation.
+
+    Answer the provider with a 400 and keep the sessions.
+    """

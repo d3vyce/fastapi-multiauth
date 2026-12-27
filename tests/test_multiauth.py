@@ -91,6 +91,7 @@ from fastapi_multiauth.oauth import (
     OAuthExchangeError,
     OAuthIDTokenError,
     OAuthIssuerError,
+    OAuthLogoutTokenError,
     OAuthStateError,
     OAuthUserinfoError,
     OIDCEndpoints,
@@ -105,6 +106,7 @@ from fastapi_multiauth.oauth import (
     oauth_resolve_provider_urls,
     oauth_validate_id_token,
     oauth_validate_issuer,
+    oauth_validate_logout_token,
 )
 from fastapi_multiauth.oauth.client import _clear_discovery_cache
 from fastapi_multiauth.oauth.id_token import _key_set as _id_key_set
@@ -5671,6 +5673,85 @@ class TestValidateIDToken:
         ]:
             with pytest.raises(ValueError, match=match):
                 await self._validate(_id_token(), **kwargs)
+
+
+class TestValidateLogoutToken:
+    """oauth_validate_logout_token(): OIDC Back-Channel Logout §2.6."""
+
+    EVENT: ClassVar[str] = "http://schemas.openid.net/event/backchannel-logout"
+
+    @pytest.fixture(autouse=True)
+    def _provider(self):
+        _id_key_set.cache_clear()
+        with respx.mock(assert_all_called=False) as mock:
+            mock.get(ID_JWKS_URL).respond(json={"keys": [_jwk(_RSA_KEY_1, "key1")]})
+            yield
+        _id_key_set.cache_clear()
+
+    def _claims(self, *without: str, **overrides: Any) -> dict[str, Any]:
+        claims = _id_claims(
+            **{"sid": "s1", "jti": "j1", "events": {self.EVENT: {}}, **overrides}
+        )
+        return {name: value for name, value in claims.items() if name not in without}
+
+    async def _validate(self, token: str, **kwargs: Any) -> dict[str, Any]:
+        return await oauth_validate_logout_token(
+            token,
+            issuer=ISSUER,
+            jwks_uri=ID_JWKS_URL,
+            client_id=CLIENT_ID,
+            **kwargs,
+        )
+
+    async def _refused(self, token: str, match: str) -> None:
+        with pytest.raises(OAuthLogoutTokenError, match=match):
+            await self._validate(token)
+
+    @pytest.mark.anyio
+    async def test_valid_token_returns_its_claims(self):
+        claims = await self._validate(_id_token(self._claims()))
+        assert (claims["sub"], claims["sid"]) == ("user-1", "s1")
+        for missing in ("sub", "sid"):
+            assert missing not in await self._validate(_id_token(self._claims(missing)))
+
+    @pytest.mark.anyio
+    async def test_claims_checks(self):
+        for claims, match in [
+            (self._claims(aud="other-client"), "failed validation"),
+            (self._claims(iss="https://evil.example.com"), "failed validation"),
+            (self._claims(exp=int(time.time()) - 60), "failed validation"),
+            (self._claims("exp"), "failed validation"),
+            (self._claims("jti"), "failed validation"),
+            (self._claims("events"), "failed validation"),
+            (self._claims(events={}), "no back-channel"),
+            (self._claims(events=[self.EVENT]), "no back-channel"),
+            (self._claims(events={self.EVENT: None}), "no back-channel"),
+            (self._claims(nonce="n"), "nonce"),
+            (self._claims("sub", "sid"), "neither"),
+            (self._claims(sid=1), "must be strings"),
+            (self._claims(sid=""), "must be strings"),
+        ]:
+            await self._refused(_id_token(claims), match)
+
+    @pytest.mark.anyio
+    async def test_signature_checks(self):
+        for token, match in [
+            ("not-a-jwt", "malformed"),
+            (_id_token(self._claims(), key=_RSA_KEY_2), "failed validation"),
+            (_id_token(self._claims(), kid="other"), "unknown key"),
+        ]:
+            await self._refused(token, match)
+
+    @pytest.mark.anyio
+    async def test_an_id_token_is_refused(self):
+        await self._refused(_id_token(), "failed validation")
+        claims = self._claims(events={"other": {}})
+        await self._refused(_id_token(claims), "no back-channel")
+
+    @pytest.mark.anyio
+    async def test_hmac_algorithms_are_a_configuration_error(self):
+        with pytest.raises(ValueError):
+            await self._validate("token", algorithms=["HS256"])
 
 
 class TestNonce:

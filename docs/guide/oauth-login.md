@@ -49,3 +49,15 @@ The [OpenID Connect recipe](../recipes/oidc-sign-in.md) shows the full file.
 
 !!! warning "The discovery URL is configuration"
     Never build it from request input.
+
+## 3. Sign out from the provider
+
+When a user signs out at the provider, it can tell your app so with a [back-channel logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) request. Register the route's URL with the provider, and install `python-multipart` to read the form:
+
+```python
+--8<-- "docs_src/oauth_login/backchannel_logout.py"
+```
+
+- Call `sign_in` at the end of the callback. It keeps the `sid` of the ID token, the provider's own session id, next to your session.
+- The sessions need a [server-side store](../recipes/sign-out-everywhere.md): the request comes from the provider, so there is no browser cookie to delete.
+- `oauth_validate_logout_token` refuses any other token of the provider, such as an ID token.
