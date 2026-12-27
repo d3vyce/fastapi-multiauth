@@ -38,10 +38,12 @@ from fastapi_multiauth import (
 from fastapi_multiauth import jwt as jwt_module
 from fastapi_multiauth.oauth import (
     OAuthIDTokenError,
+    OAuthLogoutTokenError,
     OAuthStateError,
     oauth_decode_state,
     oauth_encode_state,
     oauth_validate_id_token,
+    oauth_validate_logout_token,
 )
 from fastapi_multiauth.sources.dpop import _jwk_thumbprint
 from fastapi_multiauth.utils import b64url_encode
@@ -299,6 +301,22 @@ def test_id_tokens(claims):
                 client_id="app",
                 nonce="nonce",
                 access_token="token",
+            )
+        )
+
+
+@given(claims=claims_with("exp", "iat", "aud", "iss", "sub", "sid", "jti", "events"))
+def test_logout_tokens(claims):
+    now = int(time.time())
+    base = {"iss": "https://idp.example.com", "aud": "app", "exp": now + 300}
+    token = _signed({**base, "iat": now, "jti": "1", "sub": "1", **claims})
+    with pytest.raises(OAuthLogoutTokenError):
+        asyncio.run(
+            oauth_validate_logout_token(
+                token,
+                issuer="https://idp.example.com",
+                jwks_uri=JWKS_URL,
+                client_id="app",
             )
         )
 

@@ -470,6 +470,41 @@ def test_testing_page():
     test_main.test_login_then_me()
 
 
+def test_backchannel_logout(provider):
+    pytest.importorskip("python_multipart")
+    from docs_src.oauth_login.backchannel_logout import CLIENT_ID, app, sign_in
+
+    def signed_in(sub: str, sid: str) -> TestClient:
+        response = Response()
+        sign_in(response, {"sub": sub, "sid": sid})
+        name, value = response.headers["set-cookie"].split(";", 1)[0].split("=", 1)
+        client = _client("oauth_login.backchannel_logout", base_url=HTTPS)
+        client.cookies.set(name, value)
+        return client
+
+    def logout(**claims: object):
+        event = "http://schemas.openid.net/event/backchannel-logout"
+        base = {"iss": idp.ISSUER, "aud": CLIENT_ID, "jti": "1", "events": {event: {}}}
+        data = {"logout_token": idp.sign(**{**base, **claims})}
+        return TestClient(app).post("/oauth/backchannel-logout", data=data)
+
+    def statuses() -> list[int]:
+        return [client.get("/me").status_code for client in (laptop, phone, other)]
+
+    laptop, phone, other = signed_in("1", "a"), signed_in("1", "b"), signed_in("2", "c")
+    refused = logout(sub="1", nonce="n")
+    assert refused.status_code == 400
+    assert refused.headers["cache-control"] == "no-store"
+    assert statuses() == [200, 200, 200]
+
+    done = logout(sub="1", sid="a")
+    assert done.status_code == 200
+    assert done.headers["cache-control"] == "no-store"
+    assert statuses() == [401, 200, 200]
+    assert logout(sub="1").status_code == 200
+    assert statuses() == [401, 401, 200]
+
+
 def test_every_example_is_shown_in_the_docs():
     pages = "".join(p.read_text() for p in Path("docs").rglob("*.md"))
     examples = [
