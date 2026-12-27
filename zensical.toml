@@ -225,6 +225,7 @@ Guide = [
     { "Going further" = [
         "guide/step-up.md",
         "guide/websockets.md",
+        "guide/mcp.md",
         "guide/oauth-login.md",
         "guide/logging.md",
         "guide/auditing.md",
