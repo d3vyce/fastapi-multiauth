@@ -58,6 +58,7 @@ from fastapi_multiauth import (
     APIKeyQueryAuth,
     AuthenticationMethodReference,
     AuthSource,
+    DeviceCookie,
     ForbiddenError,
     HMACSignatureAuth,
     HTTPBasicAuth,
@@ -8593,6 +8594,126 @@ class TestTTLCache:
         assert (cache.get("a"), cache.get("c")) == ("a", "c")
         cache.clear()
         assert len(cache) == 0
+
+
+class TestDeviceCookie:
+    """Known browsers: a signed cookie per account, granting nothing."""
+
+    def _device(self, **kwargs: Any) -> DeviceCookie:
+        options: dict[str, Any] = {"secret_key": COOKIE_SECRET, **kwargs}
+        return DeviceCookie("__Host-device", **options)
+
+    def _set(
+        self, device: DeviceCookie, subject: str = "1", binding: str = "v1"
+    ) -> tuple[str, str]:
+        response = Response()
+        device.set_cookie(response, subject, binding=binding)
+        name, value = response.headers["set-cookie"].split(";", 1)[0].split("=", 1)
+        return name, value
+
+    def _sent(self, *cookies: tuple[str, str]) -> Request:
+        return _request(cookie="; ".join(f"{name}={value}" for name, value in cookies))
+
+    def test_a_known_browser_keeps_its_id(self):
+        device = self._device()
+        cookie = self._set(device)
+        request = self._sent(cookie)
+        device_id = device.device_id(request, "1", binding="v1")
+        assert device_id
+        assert cookie[1].startswith(f"{device_id}.")
+        assert self._set(device)[1].partition(".")[0] != device_id
+
+    def test_an_unknown_browser_has_none(self):
+        assert self._device().device_id(_request(), "1", binding="v1") is None
+
+    def test_a_changed_binding_forgets_the_browser(self):
+        device = self._device()
+        request = self._sent(self._set(device))
+        assert device.device_id(request, "1", binding="v2") is None
+
+    def test_a_cookie_is_bound_to_its_account(self):
+        device = self._device()
+        name, _ = self._set(device, "2")
+        _, value = self._set(device, "1")
+        assert device.device_id(self._sent((name, value)), "2", binding="v1") is None
+
+    def test_subject_and_binding_do_not_run_together(self):
+        device = self._device()
+        _, value = self._set(device, "1.2", "3")
+        name, _ = self._set(device, "1", "2.3")
+        request = self._sent((name, value))
+        assert device.device_id(request, "1", binding="2.3") is None
+
+    def test_accounts_share_a_browser(self):
+        device = self._device()
+        request = self._sent(self._set(device, "1"), self._set(device, "2"))
+        first = device.device_id(request, "1", binding="v1")
+        second = device.device_id(request, "2", binding="v1")
+        assert first and second and first != second
+
+    def test_the_binding_and_subject_are_not_sent(self):
+        name, value = self._set(self._device(), "alice@example.com", "the-hash")
+        assert "alice" not in name + value
+        assert "the-hash" not in value
+
+    def test_a_tampered_id_is_refused(self):
+        device = self._device()
+        name, value = self._set(device)
+        forged = self._sent((name, f"other{value[value.index('.') :]}"))
+        assert device.device_id(forged, "1", binding="v1") is None
+
+    def test_an_expired_cookie_is_refused(self):
+        device = self._device(ttl=60)
+        request = self._sent(self._set(device))
+        with patch("time.time", return_value=time.time() + 62):
+            assert device.device_id(request, "1", binding="v1") is None
+
+    def test_keys_rotate(self):
+        request = self._sent(self._set(self._device()))
+        new = "another-secret-of-at-least-32-bytes-long"
+        rotated = self._device(secret_key=[new, COOKIE_SECRET])
+        assert rotated.device_id(request, "1", binding="v1")
+        request = self._sent(self._set(rotated))
+        assert self._device(secret_key=new).device_id(request, "1", binding="v1")
+        assert self._device().device_id(request, "1", binding="v1") is None
+
+    async def test_it_is_never_a_session(self):
+        _, value = self._set(self._device())
+        session = APIKeyCookieAuth(
+            "__Host-device", lambda value: value, secret_key=COOKIE_SECRET
+        )
+        with pytest.raises(UnauthorizedError):
+            await session.authenticate_scoped(value, [], request=_request())
+
+    def test_cookie_attributes(self):
+        response = Response()
+        self._device(ttl=60).set_cookie(response, "1", binding="v1")
+        header = response.headers["set-cookie"]
+        for attribute in ("HttpOnly", "Secure", "SameSite=strict", "Max-Age=60"):
+            assert attribute in header
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"secret_key": "short"}, "at least 32 bytes"),
+            ({"secret_key": []}, "at least one key"),
+            ({"ttl": 0}, "ttl must be"),
+            ({"path": "/auth"}, "__Host-"),
+        ],
+    )
+    def test_misconfiguration_is_refused(self, kwargs, match):
+        with pytest.raises(ValueError, match=match):
+            self._device(**kwargs)
+
+    @pytest.mark.parametrize("field", ["subject", "binding"])
+    def test_subject_and_binding_must_be_text(self, field):
+        device = self._device()
+        for value in (None, 1, ""):
+            arguments: dict[str, Any] = {"subject": "1", "binding": "v1", field: value}
+            with pytest.raises(ValueError, match=field):
+                device.set_cookie(Response(), **arguments)
+            with pytest.raises(ValueError, match=field):
+                device.device_id(_request(), **arguments)
 
 
 @pytest.mark.skipif(

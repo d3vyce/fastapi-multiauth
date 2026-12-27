@@ -13,6 +13,7 @@ from fastapi_multiauth import (
     APIKeyQueryAuth,
     AuthSource,
     AuthenticationMethodReference,
+    DeviceCookie,
     ForbiddenError,
     HMACSignatureAuth,
     HTTPBasicAuth,
@@ -137,6 +138,12 @@ Recipe: [two-factor login](recipes/two-factor.md).
 ## ::: fastapi_multiauth.totp_provisioning_uri
 
 ## ::: fastapi_multiauth.totp_verify
+
+## Login lockout
+
+Recipe: [login lockout](recipes/login-lockout.md).
+
+## ::: fastapi_multiauth.DeviceCookie
 
 ## Exceptions
 

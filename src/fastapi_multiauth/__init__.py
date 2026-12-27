@@ -13,6 +13,7 @@ import logging
 from . import oauth
 from .abc import AuthSource
 from .amr import AuthenticationMethodReference
+from .device import DeviceCookie
 from .exceptions import (
     ForbiddenError,
     InsufficientAuthenticationError,
@@ -53,6 +54,7 @@ __all__ = [
     "APIKeyQueryAuth",
     "AuthSource",
     "AuthenticationMethodReference",
+    "DeviceCookie",
     "ForbiddenError",
     "HMACSignatureAuth",
     "HTTPBasicAuth",

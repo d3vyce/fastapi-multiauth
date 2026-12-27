@@ -87,6 +87,7 @@ Set `SECRET_KEY` to at least 32 random bytes, for example the output of `python 
 - **Signed webhooks**: `HMACSignatureAuth` checks the sender's signature over the raw body, with timestamp tolerance and secret rotation.
 - **Scopes and step-up**: fail-closed scope checks, and `fresh()` / `stepped_up()` with RFC 9470 challenges for sensitive routes.
 - **Second factor**: TOTP helpers that refuse a replayed code, and the login level signed into the session cookie.
+- **Login lockout**: `DeviceCookie` recognises known browsers, so locking out password guessing does not lock out the owner.
 - **OAuth login helpers**: discovery, CSRF `state`, PKCE, code exchange and ID token validation.
 - **Observable**: reason-coded security logs and `auth_surface(app)` to audit what guards every route, `dependency_overrides` included.
 

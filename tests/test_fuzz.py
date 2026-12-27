@@ -22,6 +22,7 @@ from fastapi_multiauth import (
     APIKeyCookieAuth,
     APIKeyHeaderAuth,
     APIKeyQueryAuth,
+    DeviceCookie,
     HMACSignatureAuth,
     HTTPBasicAuth,
     HTTPBearerAuth,
@@ -191,6 +192,15 @@ def test_cookies(cookie, origin, site, method):
         method=method,
     )
     assert status in (401, 403)
+
+
+@given(cookie=text, subject=text.filter(bool), binding=text.filter(bool))
+def test_device_cookies(cookie, subject, binding):
+    device = DeviceCookie("device", secret_key=SECRET)
+    name = device._cookie_name(subject)
+    header = f"{name}={cookie}".encode("utf-8", "surrogatepass")
+    request = Request({"type": "http", "headers": [(b"cookie", header)]})
+    assert device.device_id(request, subject, binding=binding) is None
 
 
 @given(query=raw)
