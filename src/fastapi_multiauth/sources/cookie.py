@@ -113,10 +113,14 @@ def _salt(name: str, *, session_id: bool) -> str:
 
 
 def _precomputed_signer(keys: list[str], salt: str) -> TimestampSigner:
-    """A `TimestampSigner` deriving its keys once here instead of per `unsign`."""
+    """A `TimestampSigner` deriving its keys once here instead of per `unsign`.
+
+    The first key signs, all verify.
+    """
     probe = TimestampSigner(keys, salt=salt, digest_method=hashlib.sha256)
     return TimestampSigner(
-        [probe.derive_key(key) for key in keys],
+        # itsdangerous signs with the last key of the list
+        [probe.derive_key(key) for key in reversed(keys)],
         digest_method=hashlib.sha256,
         key_derivation="none",
     )
@@ -209,12 +213,10 @@ class APIKeyCookieAuth(ValidatedAuthSource):
                 "origin is let through"
             )
         self._csrf = csrf
-        # itsdangerous verifies against every key in the list but signs with
-        # the last one, so reverse them to make the first configured key the signer.
-        # The salt also separates the payload layouts.
-        keys = list(reversed(self._secret_keys))
         salt = _salt(name, session_id=session_id)
-        self._signer = _precomputed_signer(keys, salt) if keys else None
+        self._signer = (
+            _precomputed_signer(self._secret_keys, salt) if self._secret_keys else None
+        )
         self._ttl = ttl
         self._secure = secure
         self._samesite: SameSite = samesite

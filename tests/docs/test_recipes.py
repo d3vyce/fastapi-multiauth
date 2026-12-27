@@ -250,6 +250,32 @@ def test_two_factor_enrolment_cannot_be_guessed(monkeypatch):
     assert confirm(enroll().at(now[0])) == 200
 
 
+def test_login_lockout():
+    from docs_src.recipes.login_lockout import ATTEMPTS, MAX_ATTEMPTS, app
+
+    def attempt(client: TestClient, password: str, username: str = "alice") -> int:
+        body = {"username": username, "password": password}
+        return client.post("/login", json=body).status_code
+
+    owner, other, stranger = (browser(app, base_url=HTTPS) for _ in range(3))
+    for _ in range(MAX_ATTEMPTS + 1):
+        assert attempt(owner, "wonderland") == 200
+    assert attempt(other, "wonderland") == 200
+
+    for username in ("alice", "nobody"):
+        for _ in range(MAX_ATTEMPTS):
+            assert attempt(stranger, "guess", username) == 401
+        assert attempt(stranger, "guess", username) == 429
+    assert attempt(stranger, "wonderland") == 429
+    assert attempt(owner, "wonderland") == 200
+
+    ATTEMPTS.clear()
+    for _ in range(MAX_ATTEMPTS):
+        assert attempt(owner, "guess") == 401
+    assert attempt(owner, "wonderland") == 429
+    assert attempt(stranger, "wonderland") == 200
+
+
 def test_audit_routes():
     from docs_src.recipes.test_audit_routes import test_no_unguarded_routes
 
