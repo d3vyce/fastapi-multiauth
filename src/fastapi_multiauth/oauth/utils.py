@@ -11,7 +11,7 @@ from fastapi import status
 from fastapi.responses import RedirectResponse
 
 from .._http import _require_https
-from ..exceptions import OAuthStateError
+from ..exceptions import OAuthIssuerError, OAuthStateError
 from ..utils import b64url_decode, b64url_encode, has_surrogate, same_text
 
 __all__ = [
@@ -21,6 +21,7 @@ __all__ = [
     "oauth_generate_nonce",
     "oauth_generate_pkce_pair",
     "oauth_generate_state_token",
+    "oauth_validate_issuer",
 ]
 
 
@@ -196,3 +197,33 @@ def oauth_decode_state(
     if allowed_hosts is None or _destination_allowed(destination, allowed_hosts):
         return destination
     return fallback
+
+
+def oauth_validate_issuer(
+    iss: str | None, *, issuer: str, required: bool = False
+) -> None:
+    """Check that a callback comes from the provider the login started with.
+
+    Stops a malicious provider from passing off another one's callback as its
+    own, when your app offers several
+    ([RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207)). Call it
+    before exchanging the code.
+
+    Args:
+        iss: The `iss` query parameter of the callback.
+        issuer: The provider's issuer, compared exactly (`OIDCEndpoints.issuer`).
+        required: Refuse a callback without `iss`. Pass
+            `OIDCEndpoints.iss_parameter_supported`.
+
+    Raises:
+        ValueError: If `issuer` is empty.
+        OAuthIssuerError: If `iss` names another issuer, or is missing when
+            `required`. Do not exchange the code.
+    """
+    if not issuer:
+        raise ValueError("issuer must be a non-empty string")
+    if iss is None:
+        if required:
+            raise OAuthIssuerError("the callback has no iss parameter")
+    elif iss != issuer:
+        raise OAuthIssuerError("the callback comes from another issuer")

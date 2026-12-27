@@ -32,6 +32,8 @@ class OIDCEndpoints(NamedTuple):
     Every URL has been checked to be HTTPS (loopback hosts excepted, for a
     loopback discovery URL), and `issuer` to match the discovery URL. Optional
     fields are `None` when the provider does not advertise them.
+    `iss_parameter_supported` says whether the provider's callbacks always carry `iss`,
+    for `oauth_validate_issuer()`.
     """
 
     authorization_endpoint: str
@@ -40,6 +42,7 @@ class OIDCEndpoints(NamedTuple):
     jwks_uri: str | None
     end_session_endpoint: str | None
     issuer: str
+    iss_parameter_supported: bool = False
 
 
 def _validate_issuer(discovery_url: str, issuer: Any) -> str:
@@ -191,6 +194,9 @@ async def _fetch_provider_urls(discovery_url: str, timeout: float) -> OIDCEndpoi
             jwks_uri=_optional("jwks_uri"),
             end_session_endpoint=_optional("end_session_endpoint"),
             issuer=issuer,
+            iss_parameter_supported=(
+                cfg.get("authorization_response_iss_parameter_supported") is True
+            ),
         )
     except KeyError as exc:
         raise OAuthDiscoveryError(

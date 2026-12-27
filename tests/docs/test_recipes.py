@@ -124,6 +124,18 @@ def test_oidc_sign_in_refuses_forged_state(provider):
     assert forged.headers["location"] == "/login?error=oauth"
 
 
+def test_oidc_sign_in_refuses_another_issuer(provider):
+    from docs_src.recipes.oidc_sign_in import app
+
+    client = browser(app, base_url="https://app.example.com", follow_redirects=False)
+    login = client.get("/oauth/login")
+    state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
+    params = {"code": "abc", "state": state, "iss": "https://evil.example.com"}
+    callback = client.get("/oauth/callback", params=params)
+    assert callback.headers["location"] == "/login?error=oauth"
+    assert not any(str(call.request.url) == idp.TOKEN_URL for call in provider.calls)
+
+
 def test_websocket_tickets():
     from fastapi import Response
 

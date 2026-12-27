@@ -113,6 +113,13 @@ class OAuthStateError(OAuthError):
     """
 
 
+class OAuthIssuerError(OAuthError):
+    """The callback does not come from the provider the login started with.
+
+    Do not exchange the code: it may have been issued by another provider.
+    """
+
+
 class OAuthExchangeError(OAuthError):
     """The authorization code exchange failed."""
 

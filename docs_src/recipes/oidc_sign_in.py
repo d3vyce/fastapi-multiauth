@@ -15,6 +15,7 @@ from fastapi_multiauth.oauth import (
     oauth_generate_state_token,
     oauth_resolve_provider_urls,
     oauth_validate_id_token,
+    oauth_validate_issuer,
 )
 
 SECRET_KEY = os.environ["SECRET_KEY"]
@@ -72,12 +73,17 @@ async def oauth_login(request: Request, next: str = "/"):
 
 # --8<-- [start:callback]
 @app.get("/oauth/callback")
-async def oauth_callback(request: Request, code: str, state: str | None = None):
+async def oauth_callback(
+    request: Request, code: str, state: str | None = None, iss: str | None = None
+):
     endpoints = await oauth_resolve_provider_urls(DISCOVERY_URL)
     flow = request.session.pop("oauth", {})
     try:
         destination = oauth_decode_state(
             state, expected_state_token=flow.get("state", ""), fallback="/"
+        )
+        oauth_validate_issuer(
+            iss, issuer=endpoints.issuer, required=endpoints.iss_parameter_supported
         )
         token = await oauth_exchange_code(
             token_url=endpoints.token_endpoint,
