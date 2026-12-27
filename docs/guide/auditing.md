@@ -33,3 +33,11 @@ Each [`SchemeRequirement`][fastapi_multiauth.SchemeRequirement] in `alternatives
 :   Whether `app.dependency_overrides` replaces the guard the route declares.
 
 To fail CI on an unguarded route, see the [audit recipe](../recipes/audit-routes.md).
+
+## Frontends
+
+A frontend served with `app.frontend()` is not listed, guarded or not. Protect it through its router (FastAPI 0.139+), and test that it refuses anonymous callers:
+
+```python
+--8<-- "docs_src/auditing/frontend.py"
+```

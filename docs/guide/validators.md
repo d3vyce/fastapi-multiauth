@@ -39,3 +39,9 @@ Declare a `request` parameter to receive the current request, for example to lea
 ```
 
 Keep the `None` default: a validator can also be called outside a request, from a script or a background job.
+
+## Slow validators
+
+Password hashing is slow on purpose, so a burst of logins can exhaust your server. `Depends(source, max_concurrency=4)` makes extra requests wait (FastAPI 0.163+). Reuse the same `Depends()` object on every route, or each gets its own limit.
+
+`Security()` does not take `max_concurrency`, so it cannot be combined with [scopes](scopes.md).
