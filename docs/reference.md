@@ -49,6 +49,7 @@ from fastapi_multiauth.oauth import (
     OAuthError,
     OAuthExchangeError,
     OAuthIDTokenError,
+    OAuthIssuerError,
     OAuthStateError,
     OAuthUserinfoError,
     OIDCEndpoints,
@@ -62,6 +63,7 @@ from fastapi_multiauth.oauth import (
     oauth_generate_state_token,
     oauth_resolve_provider_urls,
     oauth_validate_id_token,
+    oauth_validate_issuer,
 )
 ```
 
@@ -177,6 +179,8 @@ The login-flow helpers in `fastapi_multiauth.oauth`. Guide: [OAuth login flow](g
 
 ## ::: fastapi_multiauth.oauth.oauth_decode_state
 
+## ::: fastapi_multiauth.oauth.oauth_validate_issuer
+
 ## ::: fastapi_multiauth.oauth.oauth_exchange_code
 
 ## ::: fastapi_multiauth.oauth.oauth_fetch_userinfo
@@ -186,6 +190,8 @@ The login-flow helpers in `fastapi_multiauth.oauth`. Guide: [OAuth login flow](g
 ## ::: fastapi_multiauth.oauth.OAuthError
 
 ## ::: fastapi_multiauth.oauth.OAuthStateError
+
+## ::: fastapi_multiauth.oauth.OAuthIssuerError
 
 ## ::: fastapi_multiauth.oauth.OAuthDiscoveryError
 

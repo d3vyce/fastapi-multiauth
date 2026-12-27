@@ -90,6 +90,7 @@ from fastapi_multiauth.oauth import (
     OAuthError,
     OAuthExchangeError,
     OAuthIDTokenError,
+    OAuthIssuerError,
     OAuthStateError,
     OAuthUserinfoError,
     OIDCEndpoints,
@@ -103,6 +104,7 @@ from fastapi_multiauth.oauth import (
     oauth_generate_state_token,
     oauth_resolve_provider_urls,
     oauth_validate_id_token,
+    oauth_validate_issuer,
 )
 from fastapi_multiauth.oauth.client import _clear_discovery_cache
 from fastapi_multiauth.oauth.id_token import _key_set as _id_key_set
@@ -1814,10 +1816,12 @@ class TestResolveProviderUrls:
         assert endpoints.issuer == "https://auth.example.com"
         assert endpoints.jwks_uri is None
         assert endpoints.end_session_endpoint is None
+        assert endpoints.iss_parameter_supported is False
 
         route.respond(
             json=_discovery_doc(
                 userinfo=False,
+                authorization_response_iss_parameter_supported=True,
                 jwks_uri="https://auth.example.com/jwks",
                 end_session_endpoint="https://auth.example.com/logout",
             )
@@ -1826,6 +1830,7 @@ class TestResolveProviderUrls:
         endpoints = await oauth_resolve_provider_urls(DISCOVERY_URL)
         assert endpoints.jwks_uri == "https://auth.example.com/jwks"
         assert endpoints.end_session_endpoint == "https://auth.example.com/logout"
+        assert endpoints.iss_parameter_supported is True
         assert endpoints.userinfo_endpoint is None
 
     @pytest.mark.anyio
@@ -5455,6 +5460,28 @@ def _id_token(claims=None, *, key=_RSA_KEY_1, kid="key1", algorithm="RS256"):
     return pyjwt.encode(
         claims or _id_claims(), key, algorithm=algorithm, headers={"kid": kid}
     )
+
+
+class TestValidateIssuer:
+    """oauth_validate_issuer(): RFC 9207 on the callback."""
+
+    def test_accepted(self):
+        oauth_validate_issuer(ISSUER, issuer=ISSUER, required=True)
+        oauth_validate_issuer(ISSUER, issuer=ISSUER)
+        oauth_validate_issuer(None, issuer=ISSUER)
+
+    def test_another_issuer_is_refused(self):
+        for iss in ("https://evil.example.com", f"{ISSUER}/", ""):
+            with pytest.raises(OAuthIssuerError, match="another issuer"):
+                oauth_validate_issuer(iss, issuer=ISSUER)
+
+    def test_missing_iss_is_refused_when_required(self):
+        with pytest.raises(OAuthIssuerError, match="no iss"):
+            oauth_validate_issuer(None, issuer=ISSUER, required=True)
+
+    def test_an_empty_issuer_is_a_configuration_error(self):
+        with pytest.raises(ValueError, match="issuer"):
+            oauth_validate_issuer("", issuer="")
 
 
 class TestValidateIDToken:

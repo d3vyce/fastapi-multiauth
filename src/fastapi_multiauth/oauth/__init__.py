@@ -12,6 +12,7 @@ from ..exceptions import (
     OAuthError,
     OAuthExchangeError,
     OAuthIDTokenError,
+    OAuthIssuerError,
     OAuthStateError,
     OAuthUserinfoError,
 )
@@ -29,6 +30,7 @@ from .utils import (
     oauth_generate_nonce,
     oauth_generate_pkce_pair,
     oauth_generate_state_token,
+    oauth_validate_issuer,
 )
 
 __all__ = [
@@ -36,6 +38,7 @@ __all__ = [
     "OAuthError",
     "OAuthExchangeError",
     "OAuthIDTokenError",
+    "OAuthIssuerError",
     "OAuthStateError",
     "OAuthUserinfoError",
     "OIDCEndpoints",
@@ -49,4 +52,5 @@ __all__ = [
     "oauth_generate_state_token",
     "oauth_resolve_provider_urls",
     "oauth_validate_id_token",
+    "oauth_validate_issuer",
 ]
