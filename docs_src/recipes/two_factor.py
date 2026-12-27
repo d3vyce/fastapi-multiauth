@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Response, Security
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from fastapi_multiauth import (
@@ -110,7 +111,8 @@ def record_failure(account: Account) -> None:
 async def login(credentials: Credentials, response: Response):
     account = ACCOUNTS.get(credentials.username)
     stored = account.password if account else NO_PASSWORD
-    if not check_password(credentials.password, stored) or account is None:
+    valid = await run_in_threadpool(check_password, credentials.password, stored)
+    if not valid or account is None:
         raise UnauthorizedError()
     if account.totp_secret is None:
         session.set_cookie(response, credentials.username, amr=[AMR.PASSWORD])

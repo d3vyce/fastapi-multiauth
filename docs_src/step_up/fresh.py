@@ -5,6 +5,7 @@ import secrets
 from typing import Annotated, TypedDict
 
 from fastapi import FastAPI, Response, Security
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from fastapi_multiauth import APIKeyCookieAuth, UnauthorizedError
@@ -59,7 +60,8 @@ def sign_in(response: Response, username: str) -> None:
 async def re_auth(
     body: Password, response: Response, username: str = Security(session)
 ):
-    if not check_password(body.password, USERS[username]["password"]):
+    stored = USERS[username]["password"]
+    if not await run_in_threadpool(check_password, body.password, stored):
         raise UnauthorizedError()
     sign_in(response, username)  # a new login time
     return {"ok": True}
@@ -67,7 +69,7 @@ async def re_auth(
 
 @app.post("/me/password")
 async def change_password(body: Password, response: Response, username: FreshUser):
-    USERS[username]["password"] = hash_password(body.password)
+    USERS[username]["password"] = await run_in_threadpool(hash_password, body.password)
     USERS[username]["generation"] += 1
     sign_in(response, username)
     return {"ok": True}

@@ -5,6 +5,7 @@ import secrets
 from typing import Annotated
 
 from fastapi import FastAPI, Request, Response, Security
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from fastapi_multiauth import APIKeyCookieAuth, UnauthorizedError
@@ -51,10 +52,8 @@ app = FastAPI()
 @app.post("/login")
 async def login(credentials: Credentials, request: Request, response: Response):
     stored = PASSWORDS.get(credentials.username, NO_PASSWORD)
-    if (
-        not check_password(credentials.password, stored)
-        or credentials.username not in PASSWORDS
-    ):
+    valid = await run_in_threadpool(check_password, credentials.password, stored)
+    if not valid or credentials.username not in PASSWORDS:
         raise UnauthorizedError()
     session_id = session.set_cookie(response, credentials.username)
     assert session_id is not None
