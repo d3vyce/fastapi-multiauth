@@ -44,7 +44,7 @@ from .utils import (
     verify_token_hash,
 )
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
