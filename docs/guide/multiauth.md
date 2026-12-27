@@ -31,6 +31,12 @@ Each source has its own validator, so let it say how the user signed in. Return 
 
 Here only a browser session can delete the account: an API token gets a 403.
 
+To protect several routes this way, put the check in a dependency. `authenticated()` tells whether a source authenticated the request, so the validators need no extra field:
+
+```python
+--8<-- "docs_src/multiauth/session_only.py"
+```
+
 [CSRF protection](cookie-sessions.md#csrf) needs no such check. The cookie source applies it only when the cookie authenticated the request, so tokens on the same route are never affected.
 
 ## Optional authentication

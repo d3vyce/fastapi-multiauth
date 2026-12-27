@@ -286,6 +286,20 @@ def test_multiauth_which_source():
     assert client.delete("/me", headers=cross_site).status_code == 403
 
 
+def test_multiauth_session_only():
+    client = _client("multiauth.session_only", base_url=HTTPS)
+    token = _bearer("user_alice-token")
+    assert client.get("/me", headers=token).json() == {"name": "alice"}
+    assert client.put("/me/password", headers=token).status_code == 403
+    assert client.put("/me/password").status_code == 401
+
+    from docs_src.multiauth.session_only import session
+
+    _sign_in(client, session, "alice")
+    assert client.put("/me/password").json() == {"changed": "alice"}
+    assert client.put("/me/password", headers=token).status_code == 403
+
+
 def test_optional():
     client = _client("multiauth.optional")
     assert client.get("/articles/a").json()["show_drafts"] is False
