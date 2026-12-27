@@ -254,3 +254,10 @@ def test_audit_routes():
     from docs_src.recipes.test_audit_routes import test_no_unguarded_routes
 
     test_no_unguarded_routes()
+
+
+def test_audit_mcp():
+    pytest.importorskip("fastapi._mcp")
+    from docs_src.recipes.test_audit_mcp import test_mcp_requires_a_token
+
+    test_mcp_requires_a_token()

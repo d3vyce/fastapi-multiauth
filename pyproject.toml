@@ -61,6 +61,7 @@ dev = [
 ]
 tests = [
     "coverage>=7.0.0",
+    "fastapi[mcp]>=0.169.0",
     "httpx2>=2.16",
     "hypothesis>=6.100",
     "pyotp>=2.10.0",

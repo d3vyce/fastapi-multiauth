@@ -394,6 +394,26 @@ def test_websocket():
         pass
 
 
+def test_mcp():
+    pytest.importorskip("fastapi._mcp")
+    from docs_src.mcp.server import app
+
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "whoami", "arguments": {}},
+    }
+    accept = {"Accept": "application/json, text/event-stream"}
+    alice = _bearer("user_alice-token")
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.get("/me", headers=alice).json() == {"username": "alice"}
+        assert "alice" in client.post("/mcp", json=call, headers=accept | alice).text
+        for headers in ({}, _bearer("user_nope"), _bearer("alice-token")):
+            response = client.post("/mcp", json=call, headers=accept | headers)
+            assert response.status_code == 401
+
+
 def test_custom_source():
     client = _client("custom_sources.client_cert", client=("10.0.0.1", 50000))
     ok = client.get("/invoices", headers={"X-Client-Cert": "ab:cd:ef"})
