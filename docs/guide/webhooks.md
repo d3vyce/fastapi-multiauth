@@ -20,7 +20,7 @@ A missing, malformed or wrong signature gets a **401**. Signatures are compared 
 
 The body has to be read before its signature can be checked, so anyone can make your app buffer a body of any size. Pass `max_body_size`, in bytes, to refuse a larger one with a **413**: a declared `Content-Length` over the limit is refused unread, and a body without one stops being read at the limit. Set it to what the sender documents, such as 25 MB for GitHub, unless your proxy already limits bodies.
 
-On a route that declares a body parameter, FastAPI reads the whole body before any dependency runs: the limit then refuses the request, but only a proxy limit keeps the body out of memory.
+On a route that declares a body parameter, FastAPI reads the whole body before any dependency runs: the limit then refuses the request, but does not keep the body out of memory. A proxy limit does, or `max_body_size` on the route itself (FastAPI 0.164+).
 
 ## Senders
 

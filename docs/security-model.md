@@ -25,7 +25,7 @@ What the library takes care of, and what stays with you. To report a vulnerabili
 - **Storage.** Hash passwords with argon2, scrypt or bcrypt. [`hash_token`][fastapi_multiauth.hash_token] (SHA-256) is for random tokens only.
 - **HTTPS** for your own app, including its [key exchange](#quantum-computers).
 - **TOTP secrets.** Encrypt them at rest: unlike a password, a TOTP secret cannot be stored as a hash. See the [two-factor recipe](recipes/two-factor.md).
-- **Body size limits.** Cap request bodies at your proxy. A webhook source only limits its own with [`max_body_size`](guide/webhooks.md#body-size).
+- **Body size limits.** Cap request bodies at your proxy, or with `max_body_size` on your app (FastAPI 0.164+). A webhook source only limits its own with [`max_body_size`](guide/webhooks.md#body-size).
 - **MCP servers.** FastAPI dependencies do not run on `app.mcp()`: [protect it](guide/mcp.md) with `auth=`.
 - **Rate limiting** on login, one-time code and token endpoints, with failed codes capped per account. Refusals are [logged](guide/logging.md) so you can act on them.
 - **CSRF** on cookie-authenticated routes where you pass [`csrf=False`](guide/cookie-sessions.md#csrf). Either way, keep `GET` routes free of side effects.

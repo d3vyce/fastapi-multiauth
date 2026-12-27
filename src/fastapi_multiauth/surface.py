@@ -221,7 +221,8 @@ def auth_surface(app: FastAPI) -> list[RouteAuth]:
 
     Args:
         app: The application to inspect. Mounted sub-applications are not
-            inspected; call this on them separately.
+            inspected; call this on them separately. Frontends added with
+            `app.frontend()` are not listed.
 
     Returns:
         One `RouteAuth` per route, in registration order, but FastAPI's own

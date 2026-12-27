@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from fastapi import Response
+from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -432,6 +432,20 @@ def test_auditing(capsys):
 
     print_surface(app)
     assert "/me" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not hasattr(FastAPI, "frontend"), reason="needs app.frontend()")
+def test_auditing_frontend(tmp_path, monkeypatch):
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("admin")
+    monkeypatch.chdir(tmp_path)
+    client = _client("auditing.frontend", base_url=HTTPS)
+    assert client.get("/admin/").status_code == 401
+
+    from docs_src.auditing.frontend import session
+
+    _sign_in(client, session, "alice")
+    assert client.get("/admin/").text == "admin"
 
 
 def test_testing_page():
