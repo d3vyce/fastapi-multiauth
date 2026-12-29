@@ -37,6 +37,8 @@ To protect several routes this way, put the check in a dependency. `authenticate
 --8<-- "docs_src/multiauth/session_only.py"
 ```
 
+To give each source its own request limit, see the [rate limiting recipe](../recipes/rate-limiting.md).
+
 [CSRF protection](cookie-sessions.md#csrf) needs no such check. The cookie source applies it only when the cookie authenticated the request, so tokens on the same route are never affected.
 
 ## Optional authentication

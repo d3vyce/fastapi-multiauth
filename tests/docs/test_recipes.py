@@ -288,6 +288,39 @@ def test_login_lockout():
     assert attempt(stranger, "wonderland") == 200
 
 
+def test_rate_limiting(monkeypatch):
+    from fastapi import Response
+
+    from docs_src.recipes import rate_limiting
+
+    now = [1_200_000_015]
+    monkeypatch.setattr(rate_limiting.time, "time", lambda: now[0])
+    monkeypatch.setattr(rate_limiting, "COUNTERS", {})
+    monkeypatch.setattr(rate_limiting, "API_KEY_LIMIT", 3)
+    monkeypatch.setattr(rate_limiting, "SESSION_LIMIT", 2)
+
+    script = browser(rate_limiting.app, base_url=HTTPS)
+    script.headers["X-API-Key"] = "alice-key"
+    person = browser(rate_limiting.app, base_url=HTTPS)
+    response = Response()
+    rate_limiting.session.set_cookie(response, "alice")
+    name, value = response.headers["set-cookie"].split(";", 1)[0].split("=", 1)
+    person.cookies.set(name, value)
+
+    for client, limit in ((script, 3), (person, 2)):
+        for _ in range(limit):
+            assert client.get("/me").json() == {"name": "alice"}
+        refused = client.get("/me")
+        assert refused.status_code == 429
+        assert refused.headers["Retry-After"] == "45"
+
+    assert script.get("/me", headers={"X-API-Key": "guess"}).status_code == 401
+
+    now[0] += 45
+    assert script.get("/me").status_code == 200
+    assert person.get("/me").status_code == 200
+
+
 def test_audit_routes():
     from docs_src.recipes.test_audit_routes import test_no_unguarded_routes
 
